@@ -16,3 +16,6 @@ queue.txt
 # python
 __pycache__/
 *.pyc
+
+# old copy
+wfm_tool/
