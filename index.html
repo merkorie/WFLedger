@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tenno Ledger</title>
+<style>
+/* Tenno Ledger: Void ink, Orokin brass, ivory type. Bahnschrift for data, Constantia for titles (both ship with Windows). */
+:root{--bg:#13111a;--panel:#1b1825;--raise:#252136;--line:#322d44;--tx:#ece6d4;--mut:#9d96ae;--acc:#d4a64a;--acc-ink:#1d1405;--plat:#8fbbdc;--ok:#7fcf9f;--warn:#e69a5a;--bad:#ef7080;
+--ui:Bahnschrift,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;--serif:Constantia,"Palatino Linotype",Palatino,Georgia,serif}
+*{box-sizing:border-box}
+html{scrollbar-color:var(--line) var(--bg)}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 var(--ui);display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:22px 14px 16px;background:var(--panel);border-right:1px solid var(--line)}
+.brand{padding:0 10px 16px;border-bottom:1px solid var(--line)}
+.brand h1{margin:0;font:600 25px/1.1 var(--serif);letter-spacing:.005em}
+.brand .stock{margin-top:12px;font-size:12.5px;color:var(--mut)}
+.brand .stock b{display:block;font:600 24px/1.15 var(--serif);color:var(--plat);font-variant-numeric:lining-nums}
+nav{display:flex;flex-direction:column;gap:14px;flex:1}
+nav .grp{display:flex;flex-direction:column;gap:1px}
+nav .gt{padding:0 10px 4px;font-size:12.5px;color:var(--mut);font-family:var(--serif);font-style:italic}
+nav button{display:block;text-align:left;background:none;border:0;border-left:2px solid transparent;color:var(--mut);padding:6px 10px;border-radius:0 6px 6px 0;cursor:pointer;font:inherit;font-size:14px}
+nav button:hover{color:var(--tx);background:#ffffff08}
+nav button.on{color:var(--tx);background:var(--raise);border-left-color:var(--acc);font-weight:600}
+.status{display:flex;flex-direction:column;gap:7px;padding:14px 10px 0;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut)}
+.pill{display:flex;gap:8px;align-items:baseline}.pill::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--line);transform:translateY(-1px)}
+.pill.ok{color:var(--tx)}.pill.ok::before{background:var(--ok)}.pill.bad::before{background:var(--bad)}
+.status button.b{margin-top:4px;width:100%}
+.content{min-width:0}
+.top{padding:26px 32px 0}.top h2{margin:0;font:600 30px/1.15 var(--serif);letter-spacing:.003em}
+main{padding:18px 32px 70px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+button.b{background:var(--raise);border:1px solid var(--line);color:var(--tx);padding:6px 13px;border-radius:6px;cursor:pointer;font:inherit;transition:border-color .12s,background .12s}
+button.b:hover{border-color:var(--acc)}
+button.b.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button.b.pri:hover{background:#e2b95f}
+button.b:disabled{opacity:.45;cursor:default}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}
+tr:hover td{background:#ffffff05}
+th{color:var(--mut);font-weight:500;font-size:13px;position:sticky;top:0;background:var(--bg);border-bottom-color:#4a4360}
+td.n,th.n{text-align:right}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+h3{font:600 19px/1.3 var(--serif);margin:26px 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 18px;min-width:150px}
+.card b{display:block;font:600 26px/1.2 var(--serif);margin-top:2px;font-variant-numeric:lining-nums}
+input[type=text],input[type=password],input[type=number],select,textarea{background:var(--bg);border:1px solid var(--line);color:var(--tx);padding:6px 10px;border-radius:6px;font:inherit}
+input[type=checkbox]{accent-color:var(--acc)}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);outline:none}
+code{background:var(--bg);border:1px solid var(--line);padding:1px 6px;border-radius:4px;font-size:12.5px}
+.note{color:var(--mut);font-size:13px;margin:8px 0;max-width:74ch}
+#toast{position:fixed;right:24px;bottom:24px;background:var(--raise);border:1px solid var(--line);border-left:3px solid var(--acc);padding:11px 18px;border-radius:6px;display:none;max-width:420px;box-shadow:0 8px 28px #0008}
+.tag{font-size:12px;padding:0 7px;border-radius:4px;background:var(--raise);color:var(--mut)}.tag.p{color:var(--warn)}
+@media(max-width:820px){body{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:column;padding:14px}nav{flex-direction:row;overflow-x:auto;gap:2px}nav .gt{display:none}nav .grp{flex-direction:row}nav button{white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:0}nav button.on{border-bottom-color:var(--acc)}.top,main{padding-left:16px;padding-right:16px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<aside><div class="brand"><h1>Tenno Ledger</h1><div class="stock">Sellable stock, at current prices<b id="stock">–</b></div></div>
+<nav id="nav"></nav>
+<div class="status"><span id="s-inv" class="pill">inventory…</span><span id="s-tok" class="pill">token…</span><span id="s-auto" class="pill">autolist…</span><span id="s-prog" class="pill" style="display:none"></span><button class="b" id="b-sync">Sync inventory</button></div></aside>
+<div class="content"><div class="top"><h2 id="page-title"></h2></div><main id="main"></main></div><div id="toast"></div>
+<script>
+const SECRET="__SECRET__";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function get(p){const r=await fetch(p);const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+async function post(p,b){const r=await fetch(p,{method:"POST",headers:{"X-Secret":SECRET,"Content-Type":"application/json"},body:JSON.stringify(b||{})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.borderLeftColor=bad?"var(--bad)":"var(--acc)";t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",4500)}
+const tabs={world:"World",inv:"Inventory",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",deals:"Underpriced",flips:"Flips",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
+setInterval(()=>fetch("/api/ping").catch(()=>{}),5000);fetch("/api/ping").catch(()=>{});
+addEventListener("pagehide",()=>{try{fetch("/api/bye",{keepalive:true})}catch(e){}});
+let tab="inv",S=null,filt={cat:"",q:"",hide:true,multi:false,minv:0,vault:"",setc:false,fav:false};
+const groups=[["Market",["inv","autolist","deals","flips","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
+$("#nav").innerHTML=groups.map(([g,ks])=>`<div class="grp"><div class="gt">${g}</div>${ks.map(k=>`<button data-k="${k}">${tabs[k]}</button>`).join("")}</div>`).join("");
+$("#nav").onclick=e=>{if(e.target.dataset.k){tab=e.target.dataset.k;render()}};
+async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,1);return}
+ const sy=S.sync, bs=$("#b-sync"); if(bs){bs.disabled=sy.running;bs.textContent=sy.running?"Syncing…":"Sync inventory"}
+ if(wasSyncing&&!sy.running&&sy.msg)toast(sy.msg,!sy.ok); wasSyncing=sy.running;
+ const d=new Date(S.inventory_time*1000);
+ $("#s-inv").textContent="Inventory synced "+d.toLocaleString();$("#s-inv").className="pill ok";$("#stock").textContent=Math.round(S.value||0).toLocaleString()+" platinum";
+ $("#s-tok").textContent=S.token?("Logged in"+(S.user?" as "+S.user:"")):"Not logged in (read-only)";$("#s-tok").className="pill "+(S.token?"ok":"bad");
+ $("#s-auto").textContent="Autolist "+(S.autolist?"on":"off");$("#s-auto").className="pill "+(S.autolist?"ok":"");
+ const p=S.progress,sp=$("#s-prog");if(p.total&&p.done<p.total){sp.style.display="";sp.textContent=`Pricing ${p.done} of ${p.total}`}else sp.style.display="none";
+ if(tab==="inv")render()}
+let wasSyncing=false;
+document.addEventListener("click",async e=>{if(e.target.id==="b-sync"){try{await post("/api/inventory/sync");toast("syncing…");refresh()}catch(x){toast(x.message,1)}}});
+function render(){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));$("#page-title").textContent=tabs[tab];({world:rWorld,inv:rInv,orders:rOrders,sync:rSync,invest:rInvest,relics:rRelics,progress:rProgress,autolist:rAutolist,deals:rDeals,flips:rFlips,trades:rTrades,analytics:rAnalytics,rivens:rRivens,sets:rSets,foundry:rFoundry,mastery:rMastery,stats:rStats,checklist:rChecklist,notes:rNotes,alerts:rAlerts,fiss:rFiss,rep:rRep,set:rSet})[tab]()}
+const money=n=>n==null?'<span class="mut">–</span>':n+"p";
+
+function rInv(){if(!S){$("#main").textContent="loading…";return}
+ const hs=S.holdings.filter(h=>(!filt.cat||h.cat===filt.cat)&&(!filt.hide||!h.protected)&&h.name.toLowerCase().includes(filt.q.toLowerCase())&&(!filt.multi||h.count>1)&&(!filt.minv||(h.sell||0)>=filt.minv)&&(!filt.vault||(filt.vault==="v")===h.vaulted)&&(!filt.setc||h.set_complete)&&(!filt.fav||h.fav));
+ const priced=hs.filter(h=>h.value!=null).length;
+ $("#main").innerHTML=`<div class="row"><div class="card">Sellable value (priced)<b>${S.value.toLocaleString()}p</b></div>
+ <div class="card">Items shown<b>${hs.length}</b><span class="mut">${priced} priced</span></div>
+ <div class="card">Protected<b>${S.holdings.filter(h=>h.protected).length}</b><span class="mut">parts of unbuilt primes</span></div></div>
+ <div class="row"><select id="f-cat"><option value="">all categories</option>${["primes","relics","mods","arcanes"].map(c=>`<option ${filt.cat===c?"selected":""}>${c}</option>`).join("")}</select>
+ <input type="text" id="f-q" placeholder="search…" value="${esc(filt.q)}"><label><input type="checkbox" id="f-h" ${filt.hide?"checked":""}> hide protected</label> <label><input type="checkbox" id="f-m" ${filt.multi?"checked":""}> more than one owned</label> <select id="f-vt"><option value="">vaulted + not</option><option value="v" ${filt.vault==="v"?"selected":""}>vaulted only</option><option value="n" ${filt.vault==="n"?"selected":""}>not vaulted</option></select> <label><input type="checkbox" id="f-s" ${filt.setc?"checked":""}> full set held</label> <label><input type="checkbox" id="f-fv" ${filt.fav?"checked":""}> favorites</label> <select id="f-v">${[0,5,10,15,25,50].map(v=>`<option value="${v}" ${filt.minv===v?"selected":""}>${v?"min "+v+"p":"any price"}</option>`).join("")}</select>
+ <button class="b pri" id="b-price">Fetch prices${filt.cat?" for "+filt.cat:""}</button><span class="note">fetches ~2 items/second, up to 150 per click; cached 15 min</span></div>
+ <table><tr><th></th><th>Item</th><th>Cat</th><th class="n">Own</th><th class="n">Sell qty</th><th class="n">Market low</th><th class="n">Best bid</th><th class="n" title="Trades per day across the whole market over the last 14 days, for this rank or refinement">Sold/day</th><th class="n">Suggested</th><th></th></tr>
+ ${hs.slice(0,400).map((h,i)=>`<tr><td><span data-fav="${S.holdings.indexOf(h)}" style="cursor:pointer;color:${h.fav?"var(--warn)":"var(--mut)"}">${h.fav?"★":"☆"}</span></td><td>${esc(h.name)} ${h.vaulted?`<span class="tag p">vaulted</span>`:""}${h.set_complete?`<span class="tag">full set</span>`:""}${h.rank!=null&&h.rank>0?`<span class="tag">rank ${h.rank}</span>`:""}${h.subtype?`<span class="tag">${h.subtype}</span>`:""}${h.protected?`<span class="tag p">protected</span>`:""}${h.in_use?`<span class="tag">${h.in_use} equipped</span>`:""}</td>
+ <td class="mut">${h.cat}</td><td class="n">${h.count}</td><td class="n">${h.sell_qty}</td><td class="n">${money(h.sell)}</td><td class="n">${money(h.buy)}</td><td class="n ${h.per_day===0?"warn":"mut"}">${h.per_day==null?"":h.per_day}</td>
+ <td class="n ${h.below_floor?"warn":""}">${money(h.suggest)}</td>
+ <td>${h.suggest!=null&&!h.protected&&h.sell_qty>0&&!h.below_floor?`<button class="b" data-list="${S.holdings.indexOf(h)}">List</button>`:""}
+ <button class="b" data-buy="${S.holdings.indexOf(h)}">Buyers</button></td></tr>`).join("")}</table>
+ ${hs.length>400?`<p class="note">showing 400 of ${hs.length}; narrow with the filters</p>`:""}<div id="buyers"></div>`;
+ $("#f-cat").onchange=e=>{filt.cat=e.target.value;rInv()};$("#f-q").oninput=e=>{filt.q=e.target.value;clearTimeout(rInv._t);rInv._t=setTimeout(()=>{rInv();$("#f-q").focus();$("#f-q").setSelectionRange(99,99)},250)};
+ $("#f-h").onchange=e=>{filt.hide=e.target.checked;rInv()};$("#f-m").onchange=e=>{filt.multi=e.target.checked;rInv()};$("#f-v").onchange=e=>{filt.minv=+e.target.value;rInv()};$("#f-vt").onchange=e=>{filt.vault=e.target.value;rInv()};$("#f-s").onchange=e=>{filt.setc=e.target.checked;rInv()};$("#f-fv").onchange=e=>{filt.fav=e.target.checked;rInv()};
+ $("#b-price").onclick=async()=>{try{const r=await post("/api/prices",{cat:filt.cat||null});toast(`queued ${r.queued} items`)}catch(e){toast(e.message,1)}};
+ document.querySelectorAll("[data-fav]").forEach(b=>b.onclick=async()=>{const x=S.holdings[b.dataset.fav];const r=await post("/api/favorite",{key:`${x.slug}|${x.rank}|${x.subtype}`});x.fav=r.fav;rInv()});
+ document.querySelectorAll("[data-list]").forEach(b=>b.onclick=async()=>{const h=S.holdings[b.dataset.list];
+  if(!confirm(`List ${h.sell_qty} × ${h.name} at ${h.suggest}p on warframe.market?`))return;
+  try{await post("/api/order/create",{slug:h.slug,rank:h.rank,subtype:h.subtype,quantity:h.sell_qty,platinum:h.suggest});toast("listed "+h.name)}catch(e){toast(e.message,1)}});
+ document.querySelectorAll("[data-buy]").forEach(b=>b.onclick=async()=>{const h=S.holdings[b.dataset.buy];
+  try{const r=await get(`/api/buyers?slug=${h.slug}&rank=${h.rank??""}&subtype=${h.subtype??""}`);
+   $("#buyers").innerHTML=`<h3>Online buyers: ${esc(h.name)}</h3>`+(r.length?`<table><tr><th>Player</th><th>Status</th><th class="n">Offer</th><th>Copy</th></tr>${r.map(x=>`<tr><td>${esc(x.user)}</td><td class="mut">${x.status}</td><td class="n">${x.platinum}p</td><td><button class="b" data-c="${esc(x.invite)}">/inv</button> <button class="b" data-c="${esc(x.whisper)}">whisper</button></td></tr>`).join("")}</table>`:'<p class="mut">no buyers online</p>');
+   document.querySelectorAll("[data-c]").forEach(c=>c.onclick=()=>{navigator.clipboard.writeText(c.dataset.c);toast("copied – paste it in game chat")});
+   $("#buyers").scrollIntoView()}catch(e){toast(e.message,1)}})}
+
+async function rOrders(){$("#main").textContent="loading…";try{const os=await get("/api/orders");
+ const nh=os.filter(o=>o.visible===false&&o.type==="sell").length;
+ $("#main").innerHTML=`${nh?`<div class="row"><button class="b pri" id="b-hid">Review ${nh} hidden listing${nh>1?"s":""}</button><span class="note">Reprice and show them again.</span></div>`:""}<p class="note">Your current warframe.market orders. “Market low” comes from the price cache (fetch prices in Inventory first).</p><table><tr><th>Item</th><th>Type</th><th class="n">Qty</th><th class="n">Your price</th><th class="n">Market low</th><th></th></tr>
+ ${os.map(o=>`<tr><td>${esc(o.name)} ${o.visible===false?`<span class="tag p">hidden</span>`:""}${o.rank?`<span class="tag">rank ${o.rank}</span>`:""}${o.subtype?`<span class="tag">${o.subtype}</span>`:""}</td><td class="mut">${o.type}</td><td class="n">${o.quantity}</td><td class="n">${o.platinum}p</td><td class="n">${money(o.market_sell)}</td>
+ <td>${o.type==="sell"&&o.market_sell!=null&&o.market_sell-1!==o.platinum?`<button class="b" data-u="${o.id}" data-p="${Math.max(o.market_sell-1,1)}">Set ${Math.max(o.market_sell-1,1)}p</button>`:""} <button class="b" data-d="${o.id}">Delete</button></td></tr>`).join("")}</table>`;
+ if($("#b-hid"))$("#b-hid").onclick=rHidden;
+ document.querySelectorAll("[data-u]").forEach(b=>b.onclick=async()=>{try{await post("/api/order/update",{id:b.dataset.u,platinum:b.dataset.p,name:b.closest("tr").children[0].textContent.trim()});toast("updated");rOrders()}catch(e){toast(e.message,1)}});
+ document.querySelectorAll("[data-d]").forEach(b=>b.onclick=async()=>{if(!confirm("Delete this order?"))return;try{await post("/api/order/delete",{id:b.dataset.d,name:b.closest("tr").children[0].textContent.trim()});toast("deleted");rOrders()}catch(e){toast(e.message,1)}})
+}catch(e){$("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`}}
+
+async function rHidden(){$("#main").innerHTML='<p class="mut">Checking live prices for your hidden listings (about half a second each)…</p>';
+ try{const p=await get("/api/hidden");const ok=p.filter(x=>!x.problem);
+  $("#main").innerHTML=`<p class="note">Each hidden sell order gets the price your rules give right now (undercut the cheapest online seller, never below your minimum). Listings with a problem stay hidden unless you tick them.</p>
+  <table><tr><th></th><th>Item</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New price</th><th>Note</th></tr>
+  ${p.map(x=>`<tr><td><input type="checkbox" data-h="${x.id}" ${x.problem?"":"checked"}></td><td>${esc(x.name)} ${x.rank?`<span class="tag">rank ${x.rank}</span>`:""}${x.subtype?`<span class="tag">${x.subtype}</span>`:""}</td><td class="n">${x.quantity}</td><td class="n">${x.current}p</td><td class="n">${x.new!=null?x.new+"p":"–"} ${x.new!=null&&x.new!==x.current?`<span class="${x.new>x.current?"ok":"warn"}">${x.new>x.current?"+":""}${x.new-x.current}</span>`:""}</td><td class="${x.problem?"warn":"mut"}">${esc(x.problem)}</td></tr>`).join("")}</table>
+  ${p.length?`<p><button class="b pri" id="h-go">Update prices and show selected</button> <button class="b" id="h-back">Back to orders</button></p>`:'<p class="ok">No hidden sell listings.</p>'}`;
+  if($("#h-back"))$("#h-back").onclick=rOrders;
+  if($("#h-go"))$("#h-go").onclick=async()=>{const ids=[...document.querySelectorAll("[data-h]:checked")].map(c=>c.dataset.h);if(!ids.length)return toast("Tick at least one listing.",1);
+   const flagged=p.filter(x=>x.problem&&ids.includes(x.id)).length;
+   if(!confirm(`Update the price and make ${ids.length} listing(s) visible on warframe.market?`+(flagged?`\n${flagged} of them have a problem noted and will be shown anyway.`:"")))return;
+   $("#h-go").disabled=true;$("#h-go").textContent="Updating…";
+   try{const r=await post("/api/hidden/apply",{ids,force:true});toast(`${r.done} listing(s) updated and shown`+(r.failed.length?`, ${r.failed.length} failed`:""),r.failed.length>0);
+    if(r.failed.length)alert("These failed:\n"+r.failed.join("\n"));rOrders()}catch(e){toast(e.message,1);$("#h-go").disabled=false;$("#h-go").textContent="Update prices and show selected"}}
+ }catch(e){$("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`}}
+
+async function rSync(){$("#main").textContent="loading…";try{const p=await get("/api/sync");
+ $("#main").innerHTML=`<p class="note">A trade went through when you now hold fewer of an item than you have listed. After your inventory syncs, this fixes the listings.</p>
+ ${p.length?`<table><tr><th>Item</th><th class="n">Listed</th><th class="n">You hold</th><th>Fix</th></tr>${p.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${x.listed}</td><td class="n">${x.have}</td><td>${x.action==="delete"?"delete order":"set quantity to "+x.have}</td></tr>`).join("")}</table><p><button class="b pri" id="b-ap">Apply all fixes</button></p>`:'<p class="ok">All listings match your inventory.</p>'}`;
+ if(p.length)$("#b-ap").onclick=async()=>{try{await post("/api/sync/apply");toast("orders fixed");rSync()}catch(e){toast(e.message,1)}}
+}catch(e){$("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`}}
+
+async function rInvest(){const s=await get("/api/scan");const d=s.data;
+ $("#main").innerHTML=`<div class="row"><button class="b pri" id="b-scan" ${s.state==="running"?"disabled":""}>${s.state==="running"?"Scanning… (about a minute)":"Run market scan"}</button>
+ <span class="note">${s.ts?"last scan "+new Date(s.ts*1000).toLocaleTimeString():""}</span></div>
+ <p class="note">A snapshot of live orders, not advice. Spreads close fast, “recent” covers only the last few hours of orders, and a listing only profits if it sells.</p>
+ ${d&&d.arbitrage?`<h3>Set arbitrage</h3><p class="note">Buy every part at its cheapest listing, sell the set at the cheapest set listing.</p><table><tr><th>Set</th><th class="n">Parts total</th><th class="n">Set price</th><th class="n">Profit</th><th class="n">Best bid</th></tr>${d.arbitrage.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${r.parts}p</td><td class="n">${r.set}p</td><td class="n ${r.profit>0?"ok":"bad"}">${r.profit>0?"+":""}${r.profit}p</td><td class="n">${r.bid}p</td></tr>`).join("")}</table>
+ <h3>Wide spreads (last ~4h)</h3><table><tr><th>Item</th><th class="n">Rank</th><th class="n">Best buy</th><th class="n">Best sell</th><th class="n">Gap</th></tr>${d.spreads.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${r.rank??""}</td><td class="n">${r.buy}p</td><td class="n">${r.sell}p</td><td class="n">+${r.spread}p</td></tr>`).join("")}</table>`:(d&&d.error?`<p class="bad">${esc(d.error)}</p>`:"")}`;
+ $("#b-scan").onclick=async()=>{await post("/api/scan/run");toast("scan started");setTimeout(rInvest,3000);const t=setInterval(async()=>{if(tab!=="invest")return clearInterval(t);const x=await get("/api/scan");if(x.state!=="running"){clearInterval(t);rInvest()}},4000)}}
+
+
+const fmt=ms=>{if(ms<=0)return"expired";const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;return(d?d+"d ":"")+(h||d?h+"h ":"")+m+"m "+(d?"":x+"s")};
+const left=iso=>`<span data-exp="${new Date(iso).getTime()}">${fmt(new Date(iso)-Date.now())}</span>`;
+setInterval(()=>document.querySelectorAll("[data-exp]").forEach(e=>e.textContent=fmt(+e.dataset.exp-Date.now())),1000);
+let wf={tier:"",sp:"",storm:false};
+async function rWorld(){let w;try{w=await get("/api/world")}catch(e){$("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`;return}
+ const cyc=Object.entries(w.cycles).map(([n,c])=>`<div class="card">${esc(n)}<b>${esc(c.state)}</b><span class="mut">${left(c.expiry)}</span></div>`).join("");
+ const tiers=["Lith","Meso","Neo","Axi","Requiem","Omnia"];
+ const fs=w.fissures.filter(f=>(!wf.tier||f.tier===wf.tier)&&(wf.sp===""||String(!!f.isHard)===wf.sp)&&(wf.storm||!f.isStorm)).sort((a,b)=>a.tierNum-b.tierNum||new Date(a.expiry)-new Date(b.expiry));
+ const b=w.baro,baroOn=b.activation&&new Date(b.activation)<=Date.now()&&new Date(b.expiry)>Date.now();
+ $("#main").innerHTML=`<div class="row">${cyc}</div>
+ <div class="row"><div class="card" style="min-width:300px">Baro Ki'Teer<b style="font-size:16px">${baroOn?"here now – "+esc(b.location):"arrives in"}</b><span class="mut">${baroOn?"leaves in "+left(b.expiry):left(b.activation)+(b.location?" at "+esc(b.location):"")}</span></div>
+ ${w.steelpath.reward?`<div class="card">Steel Path reward<b style="font-size:16px">${esc(w.steelpath.reward.name)}</b><span class="mut">${w.steelpath.reward.cost}◈ · rotates in ${left(w.steelpath.expiry)}</span></div>`:""}
+ ${w.arbitration?`<div class="card">Arbitration<b style="font-size:16px">${esc(w.arbitration.type)} – ${esc(w.arbitration.node)}</b><span class="mut">${esc(w.arbitration.enemy)} · ${left(w.arbitration.expiry)}</span></div>`:""}</div>
+ ${baroOn&&b.inventory.length?`<h3>Baro's stock</h3><table><tr><th>Item</th><th class="n">Ducats</th><th class="n">Credits</th></tr>${b.inventory.map(i=>`<tr><td>${esc(i.item)}</td><td class="n">${i.ducats}</td><td class="n">${(i.credits||0).toLocaleString()}</td></tr>`).join("")}</table>`:""}
+ <h3>Void fissures</h3><div class="row"><select id="w-t"><option value="">all relic tiers</option>${tiers.map(t=>`<option ${wf.tier===t?"selected":""}>${t}</option>`).join("")}</select>
+ <select id="w-s"><option value="">normal + Steel Path</option><option value="false" ${wf.sp==="false"?"selected":""}>normal only</option><option value="true" ${wf.sp==="true"?"selected":""}>Steel Path only</option></select>
+ <label><input type="checkbox" id="w-st" ${wf.storm?"checked":""}> include Railjack storms</label></div>
+ <table><tr><th>Tier</th><th>Mission</th><th>Node</th><th>Enemy</th><th></th><th class="n">Expires</th></tr>${fs.map(f=>`<tr><td>${f.tier}</td><td>${esc(f.missionType)}</td><td>${esc(f.node)}</td><td class="mut">${esc(f.enemy)}</td><td>${f.isHard?'<span class="tag p">Steel Path</span>':""}</td><td class="n">${left(f.expiry)}</td></tr>`).join("")}</table>
+ <div class="row" style="align-items:flex-start;margin-top:18px"><div style="flex:1;min-width:300px"><h3>Sortie ${w.sortie.boss?"– "+esc(w.sortie.boss):""}</h3>${w.sortie.variants.map(v=>`<p style="margin:4px 0">${esc(v.missionType)} <span class="mut">· ${esc(v.node)} · ${esc(v.modifier)}</span></p>`).join("")||'<p class="mut">none</p>'}<p class="note">resets in ${w.sortie.expiry?left(w.sortie.expiry):"–"}</p></div>
+ <div style="flex:1;min-width:300px"><h3>Archon hunt ${w.archon.boss?"– "+esc(w.archon.boss):""}</h3>${w.archon.missions.map(m=>`<p style="margin:4px 0">${esc(m.type)} <span class="mut">· ${esc(m.node)}</span></p>`).join("")||'<p class="mut">none</p>'}<p class="note">resets in ${w.archon.expiry?left(w.archon.expiry):"–"}</p></div></div>
+ ${w.nightwave.length?`<h3>Nightwave</h3><table><tr><th>Challenge</th><th></th><th class="n">Rep</th><th class="n">Expires</th></tr>${w.nightwave.map(c=>`<tr><td>${esc(c.title)}<div class="mut" style="font-size:12px">${esc(c.desc)}</div></td><td>${c.daily?'<span class="tag">daily</span>':""}</td><td class="n">${c.rep}</td><td class="n">${left(c.expiry)}</td></tr>`).join("")}</table>`:""}
+ <p class="note">World state comes from the community feed at api.warframestat.us (not DE), refreshed at most once a minute. Fissure and cycle times can be a few seconds off.</p>`;
+ $("#w-t").onchange=e=>{wf.tier=e.target.value;rWorld()};$("#w-s").onchange=e=>{wf.sp=e.target.value;rWorld()};$("#w-st").onchange=e=>{wf.storm=e.target.checked;rWorld()}}
+
+let rf={era:"",vault:"",need:false,q:""};
+async function rRelics(){const r=await get("/api/relics");const p=r.progress;const priced=r.rows.filter(x=>x.unpriced<6).length;
+ const eras=["Lith","Meso","Neo","Axi"];
+ let rows=r.rows.filter(x=>(!rf.era||x.relic.startsWith(rf.era))&&(rf.vault===""||(rf.vault==="v")===x.vaulted)&&(!rf.need||x.needed.length)&&x.relic.toLowerCase().includes(rf.q.toLowerCase()));
+ rows.sort((a,b)=>(rf.need?b.needed.length-a.needed.length:0)||b.ev-a.ev);
+ $("#main").innerHTML=`<div class="row"><button class="b pri" id="r-p">Fetch drop prices</button><span class="note">${p.total&&p.done<p.total?`pricing ${p.done}/${p.total}…`:"prices come from the cheapest online sell order for each drop, cached 15 min"}</span></div>
+ <div class="row"><select id="r-e"><option value="">all eras</option>${eras.map(e=>`<option ${rf.era===e?"selected":""}>${e}</option>`).join("")}</select>
+ <select id="r-v"><option value="">vaulted + not</option><option value="v" ${rf.vault==="v"?"selected":""}>vaulted only</option><option value="n" ${rf.vault==="n"?"selected":""}>not vaulted</option></select>
+ <label><input type="checkbox" id="r-n" ${rf.need?"checked":""}> only relics with parts I need</label><input type="text" id="r-q" placeholder="search…" value="${esc(rf.q)}"></div>
+ <p class="note">“Expected plat” = what one relic is worth on average at that refinement (drop chance × price × amount). It's the lowest listing, so treat it as an optimistic ceiling. “Needs” are parts for primes you haven't built and don't hold yet.</p>
+ <table><tr><th>Relic</th><th>Refinement</th><th class="n">Owned</th><th class="n">Expected plat</th><th class="n">If radiant</th><th>Best drop</th><th>Rare</th><th>Needs</th></tr>
+ ${rows.slice(0,200).map(x=>`<tr title="${esc(x.drops.map(d=>d.rarity[0]+": "+d.name+" "+(d.price??"?")+"p").join("\n"))}"><td>${esc(x.relic)} ${x.vaulted?'<span class="tag p">vaulted</span>':""}</td><td class="mut">${x.refinement}</td><td class="n">${x.owned}</td>
+ <td class="n ${x.unpriced===6?"mut":""}">${x.unpriced===6?"–":x.ev+"p"}${x.unpriced&&x.unpriced<6?` <span class="mut" title="${x.unpriced} drop(s) unpriced">*</span>`:""}</td><td class="n mut">${x.unpriced===6?"–":x.ev_radiant+"p"}</td><td>${x.best&&x.best[1]?esc(x.best[0])+" <span class='mut'>"+x.best[1]+"p</span>":""}</td><td class="mut">${x.rare&&x.rare[1]!=null?esc(x.rare[0])+" "+x.rare[1]+"p":esc(x.rare?x.rare[0]:"")}</td><td class="ok">${esc(x.needed.join(", "))}</td></tr>`).join("")}</table>
+ ${rows.length>200?`<p class="note">showing 200 of ${rows.length}</p>`:""}<p class="note">${priced} of ${r.rows.length} relics have prices. Hover a row for all six drops.</p>`;
+ $("#r-p").onclick=async()=>{const x=await post("/api/relics/prices");toast(`pricing ${x.items} drop items…`);const t=setInterval(async()=>{if(tab!=="relics")return clearInterval(t);const q=await get("/api/relics");if(q.progress.done>=q.progress.total){clearInterval(t)}rRelics()},6000)};
+ $("#r-e").onchange=e=>{rf.era=e.target.value;rRelics()};$("#r-v").onchange=e=>{rf.vault=e.target.value;rRelics()};$("#r-n").onchange=e=>{rf.need=e.target.checked;rRelics()};
+ $("#r-q").oninput=e=>{rf.q=e.target.value;clearTimeout(rRelics._t);rRelics._t=setTimeout(()=>{rRelics();$("#r-q").focus();$("#r-q").setSelectionRange(99,99)},250)}}
+
+async function rChecklist(){const c=await get("/api/checklist");const grp=p=>c.items.filter(i=>i.period===p);
+ const sec=(p,title,reset)=>`<h3>${title} <span class="mut" style="font-size:12px;font-weight:400">${reset?"resets in "+left(new Date(reset*1000).toISOString()):""}</span></h3>${grp(p).map(i=>`<div class="row" style="margin:2px 0"><label style="flex:1"><input type="checkbox" data-t="${i.id}" ${i.done?"checked":""}> <span class="${i.done?"mut":""}" style="${i.done?"text-decoration:line-through":""}">${esc(i.text)}</span></label><button class="b" data-x="${i.id}" title="remove" style="padding:2px 8px">×</button></div>`).join("")||'<p class="mut">nothing here</p>'}`;
+ $("#main").innerHTML=`<p class="note">Daily tasks reset at 00:00 UTC and weekly ones on Monday 00:00 UTC. (Sortie and a few others actually reset at a different hour; this is a simple reminder list, not a tracker.)</p>${sec("daily","Daily",c.reset.daily)}${sec("weekly","Weekly",c.reset.weekly)}${sec("once","One-off")}
+ <div class="row" style="margin-top:16px"><input type="text" id="c-t" placeholder="add a task…" style="width:280px"><select id="c-p"><option value="daily">daily</option><option value="weekly">weekly</option><option value="once">one-off</option></select><button class="b pri" id="c-a">Add</button></div>`;
+ document.querySelectorAll("[data-t]").forEach(b=>b.onchange=async()=>{await post("/api/checklist/toggle",{id:b.dataset.t});rChecklist()});
+ document.querySelectorAll("[data-x]").forEach(b=>b.onclick=async()=>{await post("/api/checklist/delete",{id:b.dataset.x});rChecklist()});
+ const add=async()=>{const t=$("#c-t").value.trim();if(!t)return;await post("/api/checklist/add",{text:t,period:$("#c-p").value});rChecklist()};
+ $("#c-a").onclick=add;$("#c-t").onkeydown=e=>{if(e.key==="Enter")add()}}
+
+let nsel=null,nprev=false;
+function md(src){let h=esc(src).replace(/^### (.*)$/gm,"<h4>$1</h4>").replace(/^## (.*)$/gm,"<h3>$1</h3>").replace(/^# (.*)$/gm,"<h2>$1</h2>")
+ .replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/^[-*] (.*)$/gm,"<li>$1</li>").replace(/(<li>.*<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");
+ return h.replace(/\n\n/g,"<br><br>").replace(/\n(?!<)/g,"<br>")}
+async function rNotes(){const ns=await get("/api/notes");if(nsel&&nsel!=="new"&&!ns.find(n=>n.id===nsel))nsel=null;const cur=ns.find(n=>n.id===nsel);
+ $("#main").innerHTML=`<div style="display:flex;gap:16px;align-items:flex-start"><div style="width:230px;flex:none"><button class="b pri" id="n-new" style="width:100%;margin-bottom:8px">+ New note</button>
+ ${ns.map(n=>`<div data-n="${n.id}" style="padding:8px 10px;border-radius:7px;cursor:pointer;${n.id===nsel?"background:var(--raise)":""}">${esc(n.title)}<div class="mut" style="font-size:11px">${new Date(n.updated*1000).toLocaleDateString()}</div></div>`).join("")||'<p class="mut">no notes yet</p>'}</div>
+ <div style="flex:1;min-width:0">${cur||nsel==="new"?`<div class="row"><input type="text" id="n-t" placeholder="title" value="${esc(cur?cur.title:"")}" style="flex:1"><label><input type="checkbox" id="n-pv" ${nprev?"checked":""}> preview</label>${cur?'<button class="b" id="n-del">Delete</button>':""}</div>
+ ${nprev?`<div class="card" style="line-height:1.6">${md(cur?cur.body:"")}</div>`:`<textarea id="n-b" style="width:100%;height:55vh;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace">${esc(cur?cur.body:"")}</textarea>`}
+ <p class="note">Saves automatically. Supports # headings, **bold**, \`code\` and - lists in preview.</p>`:'<p class="mut">Select a note or create a new one.</p>'}</div></div>`;
+ $("#n-new").onclick=()=>{nsel="new";nprev=false;rNotes()};document.querySelectorAll("[data-n]").forEach(d=>d.onclick=()=>{nsel=d.dataset.n;rNotes()});
+ if($("#n-t")){let tm;const save=async()=>{const r=await post("/api/notes/save",{id:nsel==="new"?null:nsel,title:$("#n-t").value,body:$("#n-b")?$("#n-b").value:(cur?cur.body:"")});if(nsel==="new"){nsel=r.id;rNotes()}};
+  const dbn=()=>{clearTimeout(tm);tm=setTimeout(save,700)};$("#n-t").oninput=dbn;if($("#n-b"))$("#n-b").oninput=dbn;
+  $("#n-pv").onchange=async e=>{await save();nprev=e.target.checked;rNotes()};
+  if($("#n-del"))$("#n-del").onclick=async()=>{if(!confirm("Delete this note?"))return;await post("/api/notes/delete",{id:nsel});nsel=null;rNotes()}}}
+
+async function rAlerts(){const x=await get("/api/notify");const r=x.rules,f=r.fissure;
+ const tiers=["Lith","Meso","Neo","Axi","Requiem","Omnia"],types=["Survival","Defense","Excavation","Interception","Disruption","Mobile Defense","Exterminate","Capture","Sabotage","Rescue","Spy","Void Cascade","Void Flood","Alchemy","Volatile","Hijack","Assassination"];
+ const cb=(id,label,on)=>`<label style="margin-right:14px;white-space:nowrap"><input type="checkbox" id="${id}" ${on?"checked":""}> ${label}</label>`;
+ $("#main").innerHTML=`<p class="note">Windows pop-up notifications while the app is running (it checks once a minute). Nothing is sent until you switch this on, and anything already active when you turn it on is ignored.</p>
+ <div class="row">${cb("a-en","<b>Notifications on</b>",r.enabled)}<button class="b" id="a-test">Send test notification</button></div>
+ <h3>Void fissures</h3><p>${cb("a-fon","Alert me about fissures",f.on)}</p>
+ <p class="note">Relic tiers (none ticked = any):</p><p>${tiers.map(t=>cb("a-t-"+t,t,f.tiers.includes(t))).join("")}</p>
+ <p class="note">Mission types (none ticked = any):</p><p>${types.map((t,i)=>cb("a-m-"+i,t,f.types.includes(t))).join("")}</p>
+ <p><select id="a-sp"><option value="any" ${f.sp==="any"?"selected":""}>normal + Steel Path</option><option value="no" ${f.sp==="no"?"selected":""}>normal only</option><option value="only" ${f.sp==="only"?"selected":""}>Steel Path only</option></select> <span class="mut">Railjack storms are always skipped.</span></p>
+ <h3>Other</h3><p>${cb("a-baro","Baro Ki'Teer arrives",r.baro)}${cb("a-arb","Arbitration",r.arbitration)}${cb("a-fo","Foundry build ready",r.foundry)}</p>
+ <p>${cb("a-c1","Cetus: night begins",r.cycles.cetus_night)}${cb("a-c2","Orb Vallis: warm",r.cycles.vallis_warm)}${cb("a-c3","Cambion Drift: Vome",r.cycles.cambion_vome)}</p>
+ <p><button class="b pri" id="a-save">Save</button></p>
+ <h3>Recent alerts</h3>${x.history.length?`<table><tr><th>When</th><th>Alert</th><th></th></tr>${x.history.map(h=>`<tr><td class="mut">${new Date(h.t*1000).toLocaleTimeString()}</td><td>${esc(h.title)}</td><td class="mut">${esc(h.msg)}</td></tr>`).join("")}</table>`:'<p class="mut">none yet this session</p>'}`;
+ $("#a-test").onclick=async()=>{const r=await post("/api/notify/test");toast(r.shown?"test notification sent":"couldn't show a Windows notification (check Focus Assist / Do Not Disturb)",!r.shown)};
+ $("#a-save").onclick=async()=>{const g=id=>$("#"+id).checked;
+  await post("/api/notify/save",{enabled:g("a-en"),baro:g("a-baro"),arbitration:g("a-arb"),foundry:g("a-fo"),
+   fissure:{on:g("a-fon"),tiers:tiers.filter(t=>g("a-t-"+t)),types:types.filter((t,i)=>g("a-m-"+i)),sp:$("#a-sp").value},
+   cycles:{cetus_night:g("a-c1"),vallis_warm:g("a-c2"),cambion_vome:g("a-c3")}});toast("saved")}}
+
+let pgOpen=null;
+async function rProgress(){const [rows,st]=await Promise.all([get("/api/progress"),get("/api/state")]);const pr=st.progress;
+ $("#main").innerHTML=`<div class="row"><button class="b pri" id="p-px">Fetch prices for missing parts</button><span class="note">${pr.total&&pr.done<pr.total?`pricing ${pr.done}/${pr.total}…`:"Primes you haven't built but hold at least one part of, closest first. Prices are the cheapest online seller."}</span></div>
+ <table><tr><th>Prime</th><th>Progress</th><th>Missing</th><th class="n">Cost to finish</th><th class="n">Set price</th><th></th></tr>
+ ${rows.map((s,i)=>`<tr><td>${esc(s.name)}</td><td><span title="${s.have} of ${s.total} parts" style="display:inline-block;width:90px;height:7px;background:var(--raise);border-radius:4px;vertical-align:middle"><span style="display:block;height:100%;width:${Math.round(100*s.have/s.total)}%;background:var(--acc);border-radius:4px"></span></span> <span class="mut">${s.have}/${s.total}</span></td>
+ <td>${s.parts.filter(p=>p.have<p.need).map(p=>`<span class="tag">${esc(p.name.replace(s.name+" ",""))}${p.price!=null?" "+p.price+"p":""}</span>`).join(" ")}</td>
+ <td class="n">${s.missing_cost?s.missing_cost+"p":"–"}${s.unpriced?` <span class="mut" title="${s.unpriced} part(s) unpriced">*</span>`:""}</td><td class="n">${s.set_price!=null?s.set_price+"p":"–"}</td><td><button class="b" data-pg="${i}">${pgOpen===i?"Hide":"See sellers"}</button></td></tr>
+ ${pgOpen===i?`<tr><td colspan="6" id="pg-det" style="background:var(--panel)">loading sellers…</td></tr>`:""}`).join("")}</table>`;
+ $("#p-px").onclick=async()=>{const x=await post("/api/progress/prices");toast(`pricing ${x.queued} items…`);const t=setInterval(async()=>{if(tab!=="progress")return clearInterval(t);const q=await get("/api/state");if(q.progress.done>=q.progress.total)clearInterval(t);rProgress()},6000)};
+ document.querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>{const i=+b.dataset.pg;pgOpen=pgOpen===i?null:i;rProgress()});
+ if(pgOpen!=null&&rows[pgOpen]){const s=rows[pgOpen],miss=s.parts.filter(p=>p.have<p.need&&p.slug);const d=$("#pg-det");
+  if(!miss.length){d.textContent="Nothing listed on warframe.market to buy for this one."}else{
+   Promise.all(miss.map(p=>get("/api/wts?slug="+p.slug).then(o=>({p,o}),e=>({p,e:e.message})))).then(res=>{if(pgOpen!==rows.indexOf(s))return;
+    d.innerHTML=res.map(({p,o,e})=>`<b>${esc(p.name)}</b> <span class="mut">(need ${p.need-p.have} more)</span>${e?`<span class="bad"> ${esc(e)}</span>`:`<table>${o.length?o.map(x=>`<tr><td>${esc(x.user)} <span class="mut">${x.status}</span></td><td class="n">${x.platinum}p</td><td class="n mut">×${x.quantity}</td><td><button class="b" data-w="${esc(x.whisper)}">Copy whisper</button></td></tr>`).join(""):'<tr><td class="mut">No online sellers right now.</td></tr>'}</table>`}`).join("<br>");
+    d.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.dataset.w);toast("whisper copied")})})}}}
+
+let alT=null;
+let alOpt=false;
+async function rAutolist(){clearInterval(alT);const a=await get("/api/autolist");
+ const busy=a.state==="planning"||a.state==="applying";
+ const lab={delete:"Remove",qty:"Fix quantity",reprice:"Reprice",create:"New listing",skip:"Skipped"},cnt=k=>a.plan.filter(x=>x.action===k).length;
+ const blocked=!a.token?"Log in on the Settings tab first.":!a.enabled?"Autolist is switched off: set enabled = true under [autolist] in rules.toml. You can still build and read a plan.":"";
+ $("#main").innerHTML=`<p class="note">One plan for your whole account: list what you hold and haven't listed, move your prices to the live market, and remove listings that are wrong (you no longer hold the item, or its prime isn't built). Nothing changes until you press Apply.</p>
+ ${blocked?`<p class="warn">${esc(blocked)}</p>`:""}
+ <div class="row"><button class="b" id="al-px">Fetch prices for everything sellable</button><span class="note">${a.pricing.total&&a.pricing.done<a.pricing.total?`pricing ${a.pricing.done} of ${a.pricing.total}…`:"Items without a price are skipped. About 2 prices a second."}</span></div>
+ <div class="row"><button class="b pri" id="al-plan" ${busy?"disabled":""}>${a.state==="planning"?"Planning…":"Build plan"}</button>
+  <label title="When you're at the listing cap, remove your lowest-value listings to make room for clearly better ones"><input type="checkbox" id="al-opt" ${alOpt?"checked":""}> optimise for the listing cap (swap out low-value listings)</label>
+  <label><input type="checkbox" id="al-auto" ${a.auto_run?"checked":""}> run automatically every 30 minutes (applies everything not flagged)</label></div>
+ ${busy?`<p class="mut">${a.state==="applying"?`Round ${a.round} of ${a.rounds}: ${a.done} of ${a.total} changes done${a.wait?`, next round in ${a.wait}s`:""}.`:`Checking ${a.done} of ${a.total}…`}</p>${a.state==="applying"?'<p><button class="b" id="al-stop">Stop after this change</button></p>':""}`:""}
+ ${a.msg?`<p class="note ${a.results.length?"warn":""}">${esc(a.msg)}</p>`:""}
+ ${a.results.length?`<ul class="note">${a.results.map(r=>`<li>${esc(r)}</li>`).join("")}</ul>`:""}
+ ${a.state==="ready"&&!a.plan.length?'<p class="ok">Nothing to do: your listings already match your inventory and the market.</p>':""}
+ ${a.plan.length&&!busy?`<p>${["delete","qty","reprice","create"].filter(cnt).map(k=>`<span class="tag">${cnt(k)} ${lab[k].toLowerCase()}</span>`).join(" ")} <span class="mut">Flagged rows are unticked. Apply runs them in rounds with a short pause between.</span></p>
+ <table><tr><th></th><th>Change</th><th>Item</th><th class="n">Qty</th><th class="n">Now</th><th class="n">New</th><th>Why</th></tr>
+ ${a.plan.map(x=>`<tr><td><input type="checkbox" data-a="${x.id}" ${x.flag||x.action==="skip"?"":"checked"} ${x.action==="skip"?"disabled":""}></td><td class="${x.action==="delete"?"bad":x.action==="create"?"ok":""}">${lab[x.action]}</td><td>${esc(x.name)} ${x.rank?`<span class="tag">rank ${x.rank}</span>`:""}${x.subtype?`<span class="tag">${x.subtype}</span>`:""}</td><td class="n">${x.qty??""}</td><td class="n">${x.cur!=null?x.cur+"p":"–"}</td><td class="n">${x.action==="delete"?"–":x.new!=null?x.new+(x.action==="qty"?"":"p"):""}</td><td class="${x.flag?"warn":"mut"}">${esc(x.flag||x.note)}</td></tr>`).join("")}</table>
+ <p><button class="b pri" id="al-go" ${blocked?"disabled":""}>Apply selected changes</button></p>`:""}<h3>Activity</h3><div id="al-log" class="mut">loading…</div>`;
+ get("/api/log").then(L=>{const d=$("#al-log");if(!d)return;d.innerHTML=L.length?`<table><tr><th>When</th><th>What</th><th>Item</th><th>Details</th><th>By</th></tr>${L.map(x=>`<tr><td class="mut">${new Date(x.t*1000).toLocaleString()}</td><td class="${x.ok?"":"bad"}">${esc(x.kind)}</td><td>${esc(x.item)}</td><td class="mut">${esc(x.detail)}</td><td class="mut">${x.source}</td></tr>`).join("")}</table>`:"Every change the app makes on warframe.market is recorded here, and in actions.jsonl next to the app."});
+ if($("#al-stop"))$("#al-stop").onclick=async()=>{await post("/api/autolist/stop");toast("Stopping…")};
+ $("#al-opt").onchange=e=>{alOpt=e.target.checked};
+ $("#al-plan").onclick=async()=>{await post("/api/autolist/plan",{optimize:alOpt});rAutolist()};
+ $("#al-px").onclick=async()=>{const x=await post("/api/autolist/prices");toast(`pricing ${x.queued} items…`);clearInterval(alT);alT=setInterval(()=>{if(tab!=="autolist")return clearInterval(alT);rAutolist()},4000)};
+ if(a.pricing.total&&a.pricing.done<a.pricing.total&&!busy){clearInterval(alT);alT=setInterval(()=>{if(tab!=="autolist")return clearInterval(alT);rAutolist()},4000)}
+ $("#al-auto").onchange=async e=>{if(e.target.checked&&!confirm("Let the app list, reprice and remove listings on warframe.market by itself every 30 minutes while it is running? It skips flagged changes and adds at most "+a.max_creates+" new listings per run."))return e.target.checked=false;await post("/api/settings",{auto_run:e.target.checked});toast(e.target.checked?"Automatic runs on":"Automatic runs off")};
+ if($("#al-go"))$("#al-go").onclick=async()=>{const ids=[...document.querySelectorAll("[data-a]:checked")].map(c=>+c.dataset.a);if(!ids.length)return toast("Tick at least one change.",1);
+  const sel=a.plan.filter(x=>ids.includes(x.id));if(!confirm(`Make ${sel.length} change(s) on warframe.market?\n${["create","reprice","qty","delete"].map(k=>[k,sel.filter(x=>x.action===k).length]).filter(x=>x[1]).map(([k,n])=>`${n} ${lab[k].toLowerCase()}`).join(", ")}`))return;
+  try{await post("/api/autolist/apply",{ids});rAutolist()}catch(e){toast(e.message,1)}};
+ if(busy)alT=setInterval(()=>{if(tab!=="autolist")return clearInterval(alT);rAutolist()},2500)}
+
+let fsT=null;
+async function rFiss(){clearInterval(fsT);const x=await get("/api/fissure");
+ const rowsT=(its,best)=>`<table><tr><th>Item</th><th class="n">Price</th><th class="n">Ducats</th><th></th></tr>${its.map((r,i)=>`<tr><td>${i===best?"★ ":""}${esc(r.name)}</td><td class="n ${i===best?"ok":""}">${r.plat!=null?r.plat+"p":esc(r.note||"no sellers")}</td><td class="n mut">${r.ducats||""}</td><td class="mut">${r.mine?"yours":""}</td></tr>`).join("")}</table>`;
+ $("#main").innerHTML=`<p class="note">When a void fissure's reward screen opens, the app reads just that screen with Windows' built-in text reader, prices each reward from live warframe.market sellers (middle price of the three cheapest online), and shows the best pick in a small panel over the game. Warframe's own log supplies your reward and when the screen opens and closes; your squad's rewards come from the screen. Nothing is injected into the game. Warframe must be in <b>Borderless</b> or <b>Windowed Fullscreen</b> (Settings → Graphics) for the panel to show over it.</p>
+ <div class="row"><label><input type="checkbox" id="fs-on" ${x.overlay?"checked":""}> show the panel over the game</label><button class="b" id="fs-test">Show a test panel</button><span class="note">state: ${esc(x.state)}</span></div>
+ ${x.msg?`<p class="warn">${esc(x.msg)}</p>`:""}
+ ${x.items.length?`<h3>Last reward screen</h3>${rowsT(x.items,x.best)}`:""}
+ <h3>Past fissure rewards</h3>${x.history.length?`<table><tr><th>When</th><th>You got</th><th>Best pick was</th><th>Cards</th></tr>${x.history.map(h=>`<tr><td class="mut">${new Date(h.t*1000).toLocaleString()}</td><td>${esc(h.mine||"")}</td><td>${esc(h.best||"")}</td><td class="mut">${h.items.map(i=>esc(i.name)+(i.plat!=null?" "+i.plat+"p":"")).join(", ")}</td></tr>`).join("")}</table>`:'<p class="mut">Nothing yet. The next fissure reward screen will show up here.</p>'}`;
+ $("#fs-on").onchange=async e=>{await post("/api/settings",{fissure_overlay:e.target.checked})};
+ $("#fs-test").onclick=async()=>{await post("/api/fissure/test");toast("Test panel shown for about 30 seconds");rFiss()};
+ fsT=setInterval(()=>{if(tab!=="fiss")return clearInterval(fsT);rFiss()},4000)}
+let flT=null,flF={budget:300,pd:1,margin:3,pct:10,trades:26,reserve:0,relics:false};
+async function rFlips(){clearInterval(flT);const x=await get("/api/flips");const run=x.state==="running";
+ let rows=x.rows.filter(r=>(r.per_day||0)>=flF.pd&&r.margin>=flF.margin&&r.pct>=flF.pct&&(flF.relics||!r.relic));
+ rows.sort((a,b)=>b.margin-a.margin);                       // trades are the scarce thing, so best profit per flip first
+ let flips=Math.floor(Math.max(0,flF.trades-flF.reserve)/2),left=flF.budget;
+ rows=rows.map(r=>{let n=0;if(r.buy_at<=left&&flips>0&&r.cap>0){n=Math.min(r.cap,flips);flips-=n;left-=r.buy_at}return{...r,n}});
+ const use=rows.filter(r=>r.n>0),tot=use.reduce((a,r)=>({cost:a.cost+r.buy_at,p:a.p+r.n*r.margin,f:a.f+r.n}),{cost:0,p:0,f:0});
+ $("#main").innerHTML=`<p class="note">Finds items you could buy from a waiting buyer's side and sell on the seller's side for a profit. Your <b>daily trade limit</b> is the real bottleneck, and every flip uses two trades (one to buy, one to sell), so this fills your day with the flips that earn the most per trade, limited by how often each item actually sells (assuming you win about ${Math.round(x.share*100)}% of its market trades, and no more than 3 a day in one item). Estimates only: prices move and the gap can close before your order fills. Warframe.market takes no fee on trades. Relics are left out by default because they rarely sell.</p>
+ <div class="row"><button class="b pri" id="f-go" ${run?"disabled":""}>${run?`Scanning ${x.done} of ${x.total}…`:"Scan the market"}</button>
+  <label>trades a day <input type="number" id="f-t" value="${flF.trades}" min="2" style="width:56px"></label>
+  <label>keep <input type="number" id="f-r" value="${flF.reserve}" min="0" style="width:50px"> for other sales</label>
+  <label>budget <input type="number" id="f-b" value="${flF.budget}" min="10" style="width:76px">p</label>
+  <span class="note">${x.ts?"last scan "+new Date(x.ts*1000).toLocaleTimeString():""}</span></div>
+ <div class="row"><label>sells at least <input type="number" id="f-pd" value="${flF.pd}" min="0" step="0.5" style="width:60px">/day</label>
+  <label>margin ≥ <input type="number" id="f-m" value="${flF.margin}" min="1" style="width:56px">p and ≥ <input type="number" id="f-p" value="${flF.pct}" min="0" style="width:56px">%</label>
+  <label><input type="checkbox" id="f-rel" ${flF.relics?"checked":""}> include relics</label></div>
+ ${x.state==="error"?`<p class="bad">${esc(x.msg)}</p>`:""}
+ ${x.state==="done"?(use.length?`<p>Your day: <b>${tot.f.toFixed(1)}</b> flips across <b>${use.length}</b> items (${Math.round(tot.f*2)} of your ${flF.trades} trades), about <b class="ok">${tot.p.toFixed(0)}p a day</b>, with roughly ${tot.cost}p tied up in open buy orders. Buy orders use listing slots (limit ${x.limit}).</p>`:'<p class="mut">Nothing fits those limits.</p>')+(rows.length?`
+ <table><tr><th>Item</th><th class="n">Buy at</th><th class="n">Sell at</th><th class="n">Per flip</th><th class="n" title="Market-wide trades per day, last 14 days">Sold/day</th><th class="n">Flips/day</th><th class="n">Profit/day</th><th>Notes</th><th></th></tr>
+ ${rows.map((r,i)=>`<tr class="${r.n>0?"":"mut"}"><td>${esc(r.name)}</td><td class="n">${r.buy_at}p</td><td class="n">${r.sell_at}p</td><td class="n ok">+${r.margin}p <span class="mut">(${r.pct}%)</span></td><td class="n">${r.per_day??"?"}</td><td class="n">${r.n>0?r.n.toFixed(1):""}</td><td class="n"><b>${r.n>0?(r.n*r.margin).toFixed(0)+"p":""}</b></td><td class="mut">${esc(r.flag)}${r.n>0?"":" not in today's plan"}</td><td><button class="b" data-buy="${i}" ${x.token&&x.enabled?"":"disabled"}>Place buy order</button></td></tr>`).join("")}</table>
+ <p class="note">${x.msg} ${x.rows.length-rows.length?`${x.rows.length-rows.length} more are hidden by your filters.`:""} "Buy at" is one plat above the highest online buyer, "Sell at" one under the lowest online seller (capped at what it recently traded for). Once a buy order fills, the item appears in your inventory and Autolist can list it.</p>`:""):'<p class="mut">Scan to look through the most active items on the market (about a minute).</p>'}`;
+ $("#f-go").onclick=async()=>{await post("/api/flips/run");rFlips()};
+ const re=()=>{flF.trades=+$("#f-t").value||26;flF.reserve=+$("#f-r").value||0;flF.budget=+$("#f-b").value||300;flF.pd=+$("#f-pd").value||0;flF.margin=+$("#f-m").value||1;flF.pct=+$("#f-p").value||0;flF.relics=$("#f-rel").checked;rFlips()};["f-t","f-r","f-b","f-pd","f-m","f-p","f-rel"].forEach(id=>$("#"+id).onchange=re);
+ document.querySelectorAll("[data-buy]").forEach(b=>b.onclick=async()=>{const r=rows[+b.dataset.buy];
+  if(!confirm(`Place a buy order for 1 × ${r.name} at ${r.buy_at}p on warframe.market?\nYou plan to sell it at about ${r.sell_at}p. Nothing is spent until a seller accepts.`))return;
+  try{await post("/api/flips/buy",{slug:r.slug,rank:r.rank,subtype:r.subtype,platinum:r.buy_at,quantity:1});toast("Buy order placed")}catch(e){toast(e.message,1)}});
+ if(run)flT=setInterval(()=>{if(tab!=="flips")return clearInterval(flT);rFlips()},3000)}
+let dlT=null,dlF={pct:40,gap:5};
+async function rDeals(){clearInterval(dlT);const x=await get("/api/snipe");const run=x.state==="running";
+ const rows=x.rows.filter(r=>r.discount>=dlF.pct&&r.gap>=dlF.gap);
+ $("#main").innerHTML=`<p class="note">Looks at the newest sell listings on warframe.market and compares each with the next-cheapest online sellers of the same item. Listings far below that price usually go within minutes, so be quick. It reads only public listings.</p>
+ <div class="row"><button class="b pri" id="d-go" ${run?"disabled":""}>${run?`Searching ${x.done} of ${x.total}…`:"Search market"}</button>
+  <label>at least <input type="number" id="d-pct" value="${dlF.pct}" min="5" max="95" style="width:64px">% below</label>
+  <label>and at least <input type="number" id="d-gap" value="${dlF.gap}" min="1" style="width:64px">p cheaper</label>
+  <span class="note">${x.ts?"last search "+new Date(x.ts*1000).toLocaleTimeString():""}</span></div>
+ ${x.state==="error"?`<p class="bad">${esc(x.msg)}</p>`:""}
+ ${x.state==="done"?(rows.length?`<table><tr><th>Item</th><th class="n">Price</th><th class="n">Others ask</th><th class="n">Below</th><th>Seller</th><th>Listed</th><th></th></tr>
+ ${rows.map(r=>`<tr><td>${esc(r.name)}${r.qty>1?` <span class="tag">×${r.qty}</span>`:""}</td><td class="n ok"><b>${r.price}p</b></td><td class="n">${r.market}p</td><td class="n warn">${r.discount}% (${r.gap}p)</td><td>${esc(r.user)} <span class="mut">${r.status}</span></td><td class="mut">${r.created?left2(r.created):""}</td><td><button class="b" data-w="${esc(r.whisper)}">Copy whisper</button></td></tr>`).join("")}</table>
+ <p class="note">${x.msg} ${x.rows.length-rows.length?`${x.rows.length-rows.length} cheaper-than-usual listing(s) are hidden by the thresholds above.`:""} “Others ask” is the middle price of the next cheapest online sellers, so a rare item with few sellers can look cheaper than it is.</p>`:`<p class="mut">Nothing that far below the market right now. ${esc(x.msg)} Try a lower percentage, or search again in a few minutes.</p>`):(!run&&x.state==="idle"?'<p class="mut">Press Search market to look.</p>':"")}`;
+ $("#d-go").onclick=async()=>{await post("/api/snipe/run");rDeals()};
+ const re=()=>{dlF.pct=+$("#d-pct").value||40;dlF.gap=+$("#d-gap").value||5;rDeals()};$("#d-pct").onchange=re;$("#d-gap").onchange=re;
+ document.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.dataset.w);toast("whisper copied")});
+ if(run)dlT=setInterval(()=>{if(tab!=="deals")return clearInterval(dlT);rDeals()},3000)}
+function left2(iso){const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago"}
+
+async function rAnalytics(){const x=await get("/api/analytics");const mx=Math.max(1,...x.days.map(d=>Math.max(d.earned,d.spent)));
+ $("#main").innerHTML=`<p class="note">Worked out from the trades your game log recorded. When a trade swaps items for platinum, the platinum is shared across the items by quantity, so per-item prices are averages.</p>
+ <div class="row"><div class="card">Trades<b>${x.trades}</b></div><div class="card">Earned<b class="ok">${x.earned}p</b></div><div class="card">Spent<b>${x.spent}p</b></div><div class="card">Net<b class="${x.net<0?"bad":"ok"}">${x.net}p</b></div><div class="card">Earned a day<b>${x.per_day}p</b></div></div>
+ <h3>Last ${x.days.length} trading days</h3>${x.days.length?`<div style="display:flex;align-items:flex-end;gap:3px;height:110px">${x.days.map(d=>`<div title="${d.day}: earned ${d.earned}p, spent ${d.spent}p, ${d.trades} trades" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;height:100%"><div style="height:${100*d.earned/mx}%;background:var(--acc)"></div><div style="height:${100*d.spent/mx}%;background:var(--raise)"></div></div>`).join("")}</div><p class="mut">Bright bars are platinum earned, dim bars platinum spent.${x.best_day?` Best day: ${x.best_day.day} (${x.best_day.earned}p).`:""}</p>`:'<p class="mut">No trades recorded yet.</p>'}
+ <h3>Items</h3><table><tr><th>Item</th><th class="n">Sold</th><th class="n">Avg sale</th><th class="n">Earned</th><th class="n">Bought</th><th class="n">Avg cost</th><th class="n">Profit on flips</th></tr>
+ ${x.items.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${r.sold||"–"}</td><td class="n">${r.avg_sell!=null?r.avg_sell+"p":"–"}</td><td class="n">${r.revenue?r.revenue+"p":"–"}</td><td class="n">${r.bought||"–"}</td><td class="n">${r.avg_buy!=null?r.avg_buy+"p":"–"}</td><td class="n ${r.profit<0?"bad":"ok"}">${r.profit!=null?r.profit+"p":"–"}</td></tr>`).join("")||'<tr><td colspan="7" class="mut">Nothing yet.</td></tr>'}</table>
+ <h3>Best trading partners</h3><table><tr><th>Player</th><th class="n">Trades</th><th class="n">They paid</th><th class="n">You paid</th></tr>
+ ${x.partners.map(p=>`<tr><td>${esc(p.partner)}</td><td class="n">${p.trades}</td><td class="n">${p.earned||"–"}</td><td class="n">${p.spent||"–"}</td></tr>`).join("")}</table>`}
+let rvF={weapon:"",pos:["","",""],neg:"",noneg:false,max:"",online:true},rvRes=null,rvT=null;
+async function rRivens(){clearInterval(rvT);const x=await get("/api/rivens");const job=x.job,run=job.state==="running";
+ const wn=Object.fromEntries(x.weapons.map(w=>[w.slug,w.name])),an=Object.fromEntries(x.attrs.map(a=>[a.slug,a.name]));
+ const opt=(sel)=>`<option value="">any</option>`+x.attrs.map(a=>`<option value="${a.slug}" ${a.slug===sel?"selected":""}>${esc(a.name)}</option>`).join("");
+ const st=l=>l.map(s=>`<span class="tag ${s.neg?"bad":""}" title="${s.range?"range "+s.range[0]+" to "+s.range[1]:""}">${esc(an[s.slug]||s.name||s.slug)} ${s.shown?esc(s.shown):""}${s.q!=null?` <span class="mut">${s.q}%${s.letter?" "+s.letter:""}</span>`:s.value!=null?" "+s.value:""}</span>`).join(" ");
+ const p=v=>v!=null?v+"p":"–";
+ $("#main").innerHTML=`<div class="row"><button class="b pri" id="rv-cmp" ${run?"disabled":""}>Compare my rivens with the market</button><span class="note">${run?`looking up ${job.done}/${job.total}…`:x.compared?"Compared just now.":"Quality is how high each roll sits in its range (100% = best possible). Absolute stat numbers aren't shown. A curse's % is how harsh it is, so lower is better (assumed from how the game stores it)."}</span></div>
+ <h3>My rivens</h3><table><tr><th>Weapon</th><th>Stats</th><th class="n">Quality</th><th class="n">Rank</th><th class="n">Rerolls</th><th class="n">Same stats</th><th class="n">Close match</th><th class="n">Any</th></tr>
+ ${x.mine.map(r=>r.unrevealed?`<tr><td colspan="8" class="mut">Unrevealed riven (finish its challenge in game).</td></tr>`:`<tr><td>${esc(r.weapon)} <span class="mut">${esc(r.polarity||"")}</span></td><td>${st(r.pos)} ${st(r.neg)}</td><td class="n">${r.quality!=null?r.quality+"% "+r.letter:"–"}</td><td class="n">${r.rank}</td><td class="n">${r.rerolls}</td>
+ ${r.cmp?`<td class="n" title="${r.cmp.exact_n} listed">${p(r.cmp.exact_online_min??r.cmp.exact_min)}<span class="mut"> ×${r.cmp.exact_n}</span></td><td class="n" title="${r.cmp.close_n} listed">${p(r.cmp.close_online_min??r.cmp.close_min)}<span class="mut"> ×${r.cmp.close_n}</span></td><td class="n">${p(r.cmp.cheapest_any)}</td>`:`<td class="n mut" colspan="3">${x.compared&&!r.weapon_slug?"weapon not on market":""}</td>`}</tr>`).join("")||'<tr><td colspan="8" class="mut">No rivens in your inventory file. Sync inventory first.</td></tr>'}</table>
+ <p class="mut">Prices are the cheapest online listing that matches (all listings if none are online), with how many are listed. They're asking prices, not what rivens sell for.</p>
+ <h3>Find a riven</h3><div class="row"><input id="rv-w" list="rv-wl" placeholder="Weapon" value="${esc(wn[rvF.weapon]||"")}" style="width:180px"><datalist id="rv-wl">${x.weapons.map(w=>`<option value="${esc(w.name)}">`).join("")}</datalist>
+ ${[0,1,2].map(i=>`<select id="rv-p${i}">${opt(rvF.pos[i])}</select>`).join("")}<span class="mut">bad stat</span><select id="rv-n">${opt(rvF.neg)}</select>
+ <label><input type="checkbox" id="rv-nn" ${rvF.noneg?"checked":""}> no bad stat</label><input id="rv-m" type="number" placeholder="max plat" value="${rvF.max}" style="width:90px"><label><input type="checkbox" id="rv-o" ${rvF.online?"checked":""}> online only</label>
+ <button class="b pri" id="rv-go">Search</button><button class="b" id="rv-wa">Watch this</button></div>
+ <div id="rv-res">${rvRes?rvTable(rvRes,an):""}</div>
+ <h3>Grade a riven</h3><p class="mut">Type in any riven (from chat, a listing or a friend) to see where each roll sits. Scale: S 95%+, A 80%+, B 60%+, C 40%+, D 20%+, F below. This is my own scale.</p>
+ <div class="row"><input id="rg-w" list="rv-wl" placeholder="Weapon" style="width:160px"><select id="rg-r">${[8,7,6,5,4,3,2,1,0].map(n=>`<option value="${n}">rank ${n}</option>`).join("")}</select></div>
+ ${[0,1,2,3].map(i=>`<div class="row"><select id="rg-s${i}">${opt("")}</select><input id="rg-v${i}" type="number" step="any" placeholder="value (like 187.3)" style="width:130px"><label><input type="checkbox" id="rg-n${i}"> bad stat</label></div>`).join("")}
+ <div class="row"><button class="b pri" id="rg-go">Grade it</button></div><div id="rg-out"></div>
+ <h3>Sniper</h3><p class="mut">Checks every 2 minutes and shows a Windows notification when a new matching riven appears. Existing listings are ignored on the first check. Needs the app open.${x.last_check?` Last check ${new Date(x.last_check*1000).toLocaleTimeString()}.`:""}</p>
+ <table>${x.watches.map(w=>`<tr><td>${esc(wn[w.weapon]||w.weapon)}</td><td>${w.pos.map(s=>`<span class="tag">${esc(an[s]||s)}</span>`).join(" ")||'<span class="mut">any stats</span>'}${w.neg?` <span class="tag bad">${esc(an[w.neg]||w.neg)}</span>`:w.noneg?' <span class="mut">no bad stat</span>':""}</td><td class="n">${w.max?"≤ "+w.max+"p":"any price"}</td><td><button class="b" data-uw="${w.id}">Remove</button></td></tr>`).join("")||'<tr><td class="mut">No watches yet. Fill in the finder above and press "Watch this".</td></tr>'}</table>
+ ${x.hits.length?`<h3>Sniper hits</h3>${rvTable(x.hits,an)}`:""}`;
+ const form=()=>{const w=x.weapons.find(w=>w.name.toLowerCase()===$("#rv-w").value.trim().toLowerCase());rvF={weapon:w?w.slug:"",pos:[0,1,2].map(i=>$("#rv-p"+i).value),neg:$("#rv-n").value,noneg:$("#rv-nn").checked,max:$("#rv-m").value,online:$("#rv-o").checked};return rvF};
+ const qs=f=>new URLSearchParams({weapon:f.weapon,pos:f.pos.filter(Boolean).join(","),neg:f.neg,noneg:f.noneg?1:0,max:f.max,online:f.online?1:0});
+ $("#rg-go").onclick=async()=>{const w=x.weapons.find(w=>w.name.toLowerCase()===$("#rg-w").value.trim().toLowerCase());if(!w)return toast("Pick a weapon from the list",true);
+  const st=[0,1,2,3].filter(i=>$("#rg-s"+i).value&&$("#rg-v"+i).value!=="").map(i=>$("#rg-s"+i).value+":"+Math.abs(+$("#rg-v"+i).value)+":"+($("#rg-n"+i).checked?1:0));if(st.length<2)return toast("Add at least two stats",true);
+  try{const g=await get("/api/rivens/grade?"+new URLSearchParams({weapon:w.slug,rank:$("#rg-r").value,s:st.join(",")}));
+   $("#rg-out").innerHTML=`<table><tr><th>Stat</th><th class="n">Value</th><th class="n">Possible range</th><th class="n">Roll</th></tr>${g.stats.map(t=>`<tr><td>${esc(an[t.slug]||t.slug)}${t.neg?' <span class="tag bad">bad</span>':""}</td><td class="n">${t.shown||t.value}</td><td class="n">${t.range?t.range[0]+" to "+t.range[1]:"–"}</td><td class="n">${t.q!=null?t.q+"%":"doesn't fit"}</td></tr>`).join("")}</table><p><b>${g.grade.quality!=null?g.grade.quality+"% "+g.grade.letter:"Not graded"}</b> <span class="mut">${g.grade.rank_used!=+$("#rg-r").value?"(values fit rank "+g.grade.rank_used+" better) ":""}Counts the good stats only. A bad stat is better when it rolls low.</span></p>`}catch(e){toast(e.message,true)}};
+ $("#rv-cmp").onclick=async()=>{await post("/api/rivens/compare");rRivens()};
+ $("#rv-go").onclick=async()=>{const f=form();if(!f.weapon)return toast("Pick a weapon from the list",true);$("#rv-res").textContent="searching…";try{rvRes=await get("/api/rivens/search?"+qs(f));$("#rv-res").innerHTML=rvTable(rvRes,an);rvCopy()}catch(e){toast(e.message,true)}};
+ $("#rv-wa").onclick=async()=>{const f=form();if(!f.weapon)return toast("Pick a weapon from the list",true);await post("/api/rivens/watch",{weapon:f.weapon,pos:f.pos.filter(Boolean),neg:f.neg,noneg:f.noneg,max:f.max,online:f.online});toast("Watching");rRivens()};
+ document.querySelectorAll("[data-uw]").forEach(b=>b.onclick=async()=>{await post("/api/rivens/unwatch",{id:b.dataset.uw});rRivens()});
+ rvCopy();if(run)rvT=setInterval(()=>{if(tab!=="rivens")return clearInterval(rvT);rRivens()},3000)}
+function rvTable(rows,an){return rows.length?`<table><tr><th>Seller</th><th>Riven</th><th>Stats</th><th class="n">Grade</th><th class="n">Rank</th><th class="n">Rerolls</th><th class="n">Price</th><th></th></tr>${rows.map(a=>`<tr><td>${esc(a.user)} <span class="mut">${a.status}</span></td><td>${esc(a.name)}</td><td>${a.stats.map(s=>`<span class="tag ${s.neg?"bad":""}" title="${s.range?"range "+s.range[0]+" to "+s.range[1]:"no range for this stat"}">${esc(an[s.slug]||s.slug)} ${s.value}${s.q!=null&&!s.neg?` <span class="mut">${s.q}%</span>`:""}</span>`).join(" ")}</td><td class="n" title="${a.grade&&a.grade.rank_used!=a.rank?"values fit rank "+a.grade.rank_used+", not the listed rank "+a.rank:""}">${a.grade&&a.grade.quality!=null?a.grade.quality+"% "+a.grade.letter:"–"}</td><td class="n">${a.rank}</td><td class="n">${a.rerolls}</td><td class="n">${a.price}p</td><td><button class="b" data-rw="${esc(a.whisper)}">Copy whisper</button></td></tr>`).join("")}</table>`:'<p class="mut">Nothing matches right now.</p>'}
+function rvCopy(){document.querySelectorAll("[data-rw]").forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.dataset.rw);toast("Whisper copied")})}
+let setBusy=false;
+async function rSets(){const x=await get("/api/sets");const pr=x.progress;
+ $("#main").innerHTML=`<div class="row"><button class="b pri" id="s-px">Fetch prices</button><span class="note">${pr.total&&pr.done<pr.total?`pricing ${pr.done}/${pr.total}…`:"Primes you hold completely, or all but one part. Compares the set price with selling the parts one by one."}</span></div>
+ <table><tr><th>Prime</th><th>Status</th><th class="n">Set</th><th class="n">Parts total</th><th>Advice</th><th></th></tr>
+ ${x.rows.map((r,i)=>`<tr><td>${esc(r.name)}</td><td>${r.complete?'<span class="tag">complete</span>':`<span class="mut">missing ${esc(r.missing.join(", "))}${r.missing_cost?" ("+r.missing_cost+"p)":""}</span>`}</td><td class="n">${r.set_price!=null?r.set_price+"p":"–"}</td><td class="n">${r.parts_sum!=null?r.parts_sum+"p":"–"}</td><td>${esc(r.advice)}${r.gain!=null&&r.advice?` <span class="mut">(${r.gain}p)</span>`:""}</td>
+ <td>${r.complete&&r.set_price!=null?`<button class="b" data-ls="${i}" ${x.enabled?"":"disabled"}>List set at ${r.set_price-1}p</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="mut">No complete or nearly complete sets in your inventory.</td></tr>'}</table>`;
+ $("#s-px").onclick=async()=>{const q=await post("/api/sets/prices");toast(`pricing ${q.queued} items…`);const t=setInterval(async()=>{if(tab!=="sets")return clearInterval(t);const st=await get("/api/state");if(st.progress.done>=st.progress.total)clearInterval(t);rSets()},5000)};
+ document.querySelectorAll("[data-ls]").forEach(b=>b.onclick=async()=>{const r=x.rows[+b.dataset.ls],p=r.set_price-1;if(!confirm(`List ${r.name} Set for ${p}p?`))return;try{await post("/api/order/create",{slug:r.set_slug,platinum:p,quantity:1});toast("Listed "+r.name+" Set")}catch(e){toast(e.message)}})}
+async function rTrades(){const x=await get("/api/trades");const items=l=>l.map(i=>esc(i.name)+(i.qty>1?" ×"+i.qty:"")+(i.rank!=null&&i.rank>0?` <span class="tag">rank ${i.rank}</span>`:"")).join(", ");
+ const when=t=>new Date(t*1000).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+ const sold=x.partners.reduce((a,p)=>a+p.sold,0),spent=x.partners.reduce((a,p)=>a+p.bought,0);
+ $("#main").innerHTML=`<p class="note">Read from Warframe's own log file (EE.log) while the game runs: who you traded with, what changed hands, and whether it went through. Nothing is read from your screen. When you sell something, the matching warframe.market listing is lowered or removed straight away (needs you logged in). Only trades since the log started are available, which resets each time you launch the game.</p>
+ ${x.log_found?"":'<p class="warn">Warframe\'s log file wasn\'t found, so nothing is tracked yet. Start the game once.</p>'}
+ <div class="row"><div class="card">Trades<b>${x.trades.length}</b></div><div class="card">Platinum earned<b class="ok">${sold}p</b></div><div class="card">Platinum spent<b>${spent}p</b></div></div>
+ <h3>Players</h3><table><tr><th>Player</th><th class="n">Trades</th><th class="n">They paid</th><th class="n">You paid</th><th>Last trade</th><th>+rep given</th><th></th></tr>
+ ${x.partners.map(p=>`<tr><td>${esc(p.partner)}</td><td class="n">${p.n}</td><td class="n">${p.sold?p.sold+"p":"–"}</td><td class="n">${p.bought?p.bought+"p":"–"}</td><td class="mut">${when(p.last)}</td>
+ <td><input type="checkbox" data-r="${esc(p.partner)}" ${x.repped.includes(p.partner)?"checked":""}></td><td><button class="b" data-p="${esc(p.partner)}">Open profile</button></td></tr>`).join("")||'<tr><td colspan="7" class="mut">No completed trades recorded yet.</td></tr>'}</table>
+ <h3>Recent trades</h3><table><tr><th>When</th><th>Player</th><th>You gave</th><th>You got</th></tr>
+ ${x.trades.map(t=>`<tr><td class="mut">${when(t.t)}</td><td>${esc(t.partner)}</td><td>${items(t.gave)}</td><td>${items(t.got)}</td></tr>`).join("")}</table>`;
+ document.querySelectorAll("[data-r]").forEach(c=>c.onchange=async()=>{await post("/api/trades/rep",{name:c.dataset.r,done:c.checked})});
+ document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>window.open("https://warframe.market/profile/"+encodeURIComponent(b.dataset.p),"_blank","noopener"))}
+
+async function rFoundry(){const f=await get("/api/foundry");
+ $("#main").innerHTML=`<p class="note">Builds in progress, read from your inventory (refreshes when your inventory syncs).</p>${f.length?`<table><tr><th>Item</th><th>Ready</th></tr>${f.map(x=>`<tr><td>${esc(x.name)}</td><td class="${x.ready?"ok":""}">${x.ready?"ready to collect":new Date(x.done_at*1000).toLocaleString()}</td></tr>`).join("")}</table>`:'<p class="mut">nothing building</p>'}`}
+let mf={st:"never",q:""};
+async function rMastery(){const m=await get("/api/mastery");const c=s=>m.filter(r=>r.status===s).length;
+ const rows=m.filter(r=>(!mf.st||r.status===mf.st)&&r.name.toLowerCase().includes(mf.q.toLowerCase()));
+ $("#main").innerHTML=`<div class="row"><div class="card">Mastered<b>${c("mastered")}</b></div><div class="card">Ranked, not maxed<b>${c("ranked")}</b></div><div class="card">Never ranked<b>${c("never")}</b></div></div>
+ <p class="note">Approximate: “mastered” means the item's XP reached rank 30. The list includes items that can't be obtained normally (enemy-only or retired weapons).</p>
+ <div class="row"><select id="m-s">${["never","ranked","mastered",""].map(v=>`<option value="${v}" ${mf.st===v?"selected":""}>${v||"all"}</option>`).join("")}</select><input type="text" id="m-q" placeholder="search…" value="${esc(mf.q)}"></div>
+ <table><tr><th>Item</th><th>Type</th><th class="n">MR req</th><th>Status</th></tr>${rows.slice(0,300).map(r=>`<tr><td>${esc(r.name)}</td><td class="mut">${r.cat}</td><td class="n">${r.mr_req}</td><td class="${r.status==="mastered"?"ok":r.status==="ranked"?"warn":"mut"}">${r.status}</td></tr>`).join("")}</table>${rows.length>300?`<p class="note">showing 300 of ${rows.length}</p>`:""}`;
+ $("#m-s").onchange=e=>{mf.st=e.target.value;rMastery()};$("#m-q").oninput=e=>{mf.q=e.target.value;clearTimeout(rMastery._t);rMastery._t=setTimeout(()=>{rMastery();$("#m-q").focus();$("#m-q").setSelectionRange(99,99)},250)}}
+async function rStats(){const s=await get("/api/stats");
+ $("#main").innerHTML=`<div class="row"><div class="card">Platinum now<b>${s.plat??"–"}p</b></div><div class="card">Earned (inferred)<b class="ok">+${s.plat_earned}p</b></div><div class="card">Spent (inferred)<b class="bad">-${s.plat_spent}p</b></div><div class="card">Snapshots<b>${s.snapshots}</b><span class="mut">${s.since?"since "+new Date(s.since*1000).toLocaleDateString():""}</span></div></div>
+ <p class="note">Built from your inventory each time it syncs: items down + platinum up counts as a sale, the reverse as a purchase. It can't see who you traded with or exact prices, and a store purchase or a trade done between two syncs can blur together. History starts from the first time this dashboard ran, so it's thin at first.</p>
+ ${s.events.length?`<table><tr><th>When</th><th>Type</th><th class="n">Plat</th><th>Items</th></tr>${s.events.map(e=>`<tr><td class="mut">${new Date(e.t*1000).toLocaleString()}</td><td class="${e.kind==="sale"?"ok":"bad"}">${e.kind}</td><td class="n">${e.plat}p</td><td>${Object.entries(e.items).map(([k,v])=>esc(k.split("|")[0].replace(/_/g," "))+" ×"+v).join(", ")}</td></tr>`).join("")}</table>`:'<p class="mut">no trades seen yet</p>'}`}
+
+function rRep(){$("#main").innerHTML=`<h3>Rep</h3><p>Automatic +rep isn't built. I couldn't find a documented warframe.market write endpoint for reviews, and nothing in your game files says who you traded with. Guessing at an undocumented endpoint with your login could get your account flagged, so I left it out.</p>
+ <p>What works today: after a trade, type the player's name and open their profile to leave the rep yourself.</p>
+ <div class="row"><input type="text" id="rn" placeholder="player name"><button class="b pri" id="rb">Open profile</button></div>`;
+ $("#rb").onclick=()=>{const n=$("#rn").value.trim();if(n)window.open("https://warframe.market/profile/"+encodeURIComponent(n),"_blank","noopener")}}
+
+function rSet(){$("#main").innerHTML=`<h3>Market login</h3>
+ ${S.token?`<p class="ok">Connected${S.user?" as <b>"+esc(S.user)+"</b>":""}. The token lives in this server's memory${S.saved?" and is saved encrypted for your Windows user":""}.</p><button class="b" id="t-out">Disconnect and forget token</button>`:
+ `<p class="note">Paste your warframe.market session token. It is sent only to api.warframe.market, never shown again, and not written to disk unless you tick the box. It expires, so you'll re-paste now and then.</p>
+ <div class="row"><input type="password" id="t-in" placeholder="paste token" style="width:340px" autocomplete="off"><label><input type="checkbox" id="t-rem"> remember on this PC (encrypted)</label><button class="b pri" id="t-go">Connect &amp; sync</button></div><p id="t-msg" class="note" role="status" style="min-height:1.5em"></p>`}
+ <hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>Settings</h3>
+ <p><label><input type="checkbox" id="ai" ${S.settings.auto_inv?"checked":""}> Auto-sync inventory every 5 minutes while Warframe is running</label></p><p class="note">Reads Warframe's memory (read-only) to get your session, like Cephalon Kronos. If it says it can't find your session, go to a dojo or relay or open the market, wait a few seconds, and try again.</p>
+ <p class="note">Game data (item names, recipes, relic drops) refreshes itself weekly from the open-source warframe-public-export-plus repo. ${S.gamedata.age==null?"Never updated.":"Last updated "+S.gamedata.age.toFixed(1)+" days ago."} ${S.gamedata.running?"Updating…":""} <button class="b" id="gd">Update now</button> <span class="mut">${esc(S.gamedata.msg||"")}</span></p>
+ <p><label><input type="checkbox" id="as" ${S.settings.auto_sync?"checked":""}> Auto-fix listings when your inventory changes (needs token)</label></p>
+ <p class="note">Checks every 30 seconds. When your inventory syncs and you now hold fewer of a listed item, it lowers or deletes that order. Off by default.</p>
+ <p class="note">Pricing rules, price floors, keep-counts and the autolist switch live in <code>rules.toml</code>. Restart isn't needed; it's re-read on every request.</p>
+ <p class="note">Everything the app does (logins, syncs, trades, every change on warframe.market, errors) is written to <code>${esc(S.log_path||"logs/tenno-ledger.log")}</code>. Your market token is never written to it.</p>`;
+ if($("#t-go"))$("#t-go").onclick=async()=>{const t=$("#t-in").value,m=$("#t-msg"),g=$("#t-go");
+  if(!t.trim()){m.className="note bad";m.textContent="Paste your token into the box first.";return}
+  g.disabled=true;g.textContent="Connecting…";m.className="note";m.textContent="Checking the token with warframe.market…";
+  try{const r=await post("/api/token",{token:t,remember:$("#t-rem").checked});$("#t-in").value="";
+   toast("Connected as "+r.user);await refresh();if(r.plan.length){tab="sync"}render();
+   const m2=$("#t-msg");if(m2){m2.className="note ok";m2.textContent="Connected as "+r.user+(r.plan.length?`. ${r.plan.length} listing(s) need fixing; see Trade sync.`:". Your listings match your inventory.")}}
+  catch(e){m.className="note bad";m.textContent=e.message+" The box keeps what you pasted so you can fix it.";g.disabled=false;g.textContent="Connect & sync"}};
+ if($("#t-out"))$("#t-out").onclick=async()=>{await post("/api/token/forget");toast("token forgotten");await refresh();render()};
+ $("#gd").onclick=async()=>{await post("/api/gamedata");toast("updating game data…");setTimeout(()=>{refresh().then(render)},8000)};
+ $("#ai").onchange=async e=>{try{await post("/api/settings",{auto_inv:e.target.checked});toast("saved");refresh()}catch(x){toast(x.message,1)}};
+ $("#as").onchange=async e=>{try{await post("/api/settings",{auto_sync:e.target.checked});toast("saved");refresh()}catch(x){toast(x.message,1)}}}
+refresh().then(()=>{if(S&&!S.token)tab="set";render()});setInterval(refresh,4000);
+</script></body></html>

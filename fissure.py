@@ -1,0 +1,186 @@
+"""Void fissure reward helper.
+
+Warframe's own log (EE.log) says when the reward screen opens, which item YOU got, and when it closes.
+It never says what your squad got, so at the moment the screen opens we read just that screen with
+Windows' built-in OCR (ocr.ps1), match the text to known Prime part names, and price each one.
+Nothing is injected into the game and nothing is sent anywhere except public warframe.market price lookups.
+"""
+import difflib, json, os, queue, re, subprocess, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOGS = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Warframe", "EE.log")
+HIST = os.path.join(HERE, "data", "fissure.jsonl")
+STATE = {"state": "idle", "items": [], "best": None, "mine": None, "t": 0, "msg": "", "id": 0}
+
+def norm(s): return re.sub(r"[^a-z0-9]+", " ", re.sub(r"[-]", "", s).lower()).strip()
+
+class _Ocr:
+    """One PowerShell process kept running, so each read costs milliseconds instead of a second and a half of start-up."""
+    def __init__(self): self.p = None; self.lock = threading.Lock(); self.q = None
+    def _start(self):
+        self.p = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "ocr.ps1"), "-Serve"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                  creationflags=0x08000000)
+        self.q = queue.Queue()
+        threading.Thread(target=lambda p=self.p, q=self.q: [q.put(l) for l in p.stdout], daemon=True).start()
+    def warm(self):
+        with self.lock:
+            if not self.p or self.p.poll() is not None: self._start()
+    def read(self, image=None, timeout=20):
+        with self.lock:
+            if not self.p or self.p.poll() is not None: self._start()
+            try:
+                while not self.q.empty(): self.q.get_nowait()
+                self.p.stdin.write((image or "") + "\n"); self.p.stdin.flush()
+                line = self.q.get(timeout=timeout)
+            except Exception:
+                try: self.p.kill()
+                except Exception: pass
+                self.p = None; raise
+            return json.loads(line, strict=False) if line.startswith("{") else {}   # strict=False: OCR text can hold control characters, which used to drop the whole read
+
+OCR = _Ocr()
+EMPTY = {"lines": [], "width": 0, "height": 0, "origin_x": 0, "origin_y": 0, "front": True}
+
+def run_ocr(image=None):
+    try: r = OCR.read(image)
+    except Exception: r = {}
+    return {**EMPTY, **r}
+
+def candidates(items):
+    """Names that can appear on a reward card: Prime parts, Forma, Kuva."""
+    c = {norm(i["i18n"]["en"]["name"]): i for i in items if re.search(r"\bprime\b", i["i18n"]["en"]["name"].lower())}
+    for n in ("Forma Blueprint", "Forma"):                     # not tradable, so not on the market: shown without a price
+        c.setdefault(norm(n), {"slug": None, "i18n": {"en": {"name": n}}, "untradable": True})
+    return c
+
+def match(lines, cands, cutoff=0.88):
+    """Match OCR lines (alone, or joined with the line under them) to item names. Returns [{item, x, y}] left to right."""
+    L = sorted(lines, key=lambda l: (l["y"], l["x"])); used = set(); found = []
+    names = list(cands)
+    def below(a, b): return 0 < b["y"] - a["y"] < a["h"] * 2.4 and abs(b["x"] - a["x"]) < max(140, a["w"])
+    options = []
+    for i, a in enumerate(L):
+        options.append(([i], norm(a["text"])))
+        for j, b in enumerate(L):
+            if j != i and below(a, b):
+                options.append(([i, j], norm(a["text"] + " " + b["text"])))
+                for k, c in enumerate(L):
+                    if k not in (i, j) and below(b, c) and abs(c["x"] - a["x"]) < 200: options.append(([i, j, k], norm(a["text"] + " " + b["text"] + " " + c["text"])))
+    scored = []
+    for idx, t in options:
+        if len(t) < 5: continue
+        m = difflib.get_close_matches(t, names, n=1, cutoff=cutoff)
+        if m: scored.append((difflib.SequenceMatcher(None, t, m[0]).ratio() + 0.01 * len(idx), idx, m[0]))
+    for sc, idx, name in sorted(scored, key=lambda s: -s[0]):
+        if any(i in used for i in idx): continue
+        used.update(idx); a = L[idx[0]]
+        found.append({"item": cands[name], "x": a["x"], "y": a["y"]})
+    return sorted(found, key=lambda f: f["x"])
+
+def read_screen(items, image=None):
+    r = run_ocr(image)
+    return match(r["lines"], candidates(items)), r
+
+def mine_item(path, items):
+    by_ref = {i["gameRef"]: i for i in items if i.get("gameRef")}
+    return by_ref.get(path.replace("/StoreItems", "", 1))
+
+def pick_best(rows):
+    priced = [r for r in rows if r.get("plat") is not None]
+    if not priced: return None
+    return max(range(len(rows)), key=lambda i: rows[i].get("plat") if rows[i].get("plat") is not None else -1)
+
+def build_rows(found, price_fn, mine_slug=None, on_update=None):
+    """Rows appear at once with names; prices fill in as each lookup returns (price_fn(slug) -> {"plat", "ducats"})."""
+    rows = [{"name": f["item"]["i18n"]["en"]["name"], "slug": f["item"]["slug"], "x": f["x"], "mine": f["item"]["slug"] == mine_slug,
+             "ducats": f["item"].get("ducats"), "plat": None, "loading": bool(f["item"]["slug"])} for f in found]
+    if on_update: on_update(rows)
+    def one(r):
+        if not r["slug"]: r["note"] = "not tradable"; r["loading"] = False; return
+        try: r.update(price_fn(r["slug"]))
+        except Exception as e: r["err"] = str(e)[:60]
+        r["loading"] = False
+        if on_update: on_update(rows)
+    ths = [threading.Thread(target=one, args=(r,)) for r in rows]
+    [t.start() for t in ths]; [t.join(25) for t in ths]
+    return rows
+
+def save(entry):
+    os.makedirs(os.path.dirname(HIST), exist_ok=True)
+    with open(HIST, "a", encoding="utf-8") as f: f.write(json.dumps(entry) + "\n")
+
+def history(n=50):
+    try: rows = [json.loads(l) for l in open(HIST, encoding="utf-8") if l.strip()]
+    except OSError: rows = []
+    return rows[-n:][::-1]
+
+def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.4):
+    """Tail EE.log forever; on each fissure reward screen, read it and fill STATE."""
+    note = (lambda *a: log.info(*a)) if log else (lambda *a: None)
+    threading.Thread(target=OCR.warm, daemon=True).start()          # start the reader now so the first fissure isn't slow
+    pos = None; mine = {"slug": None, "name": None}; busy = threading.Lock(); kicked = {"t": 0}
+
+    def cycle(rid):
+        """Read the reward screen again and again until the cards are found or the screen closes, so alt-tabbing away and back still works."""
+        if not busy.acquire(blocking=False): return
+        try:
+            items = items_fn(); start = time.time(); best_n = 0; same = 0; shown_n = 0; rows = []
+            def gone(): return STATE["id"] != rid or STATE["state"] == "closed" or time.time() - start > 45
+            def update(rs):
+                if gone(): return
+                STATE.update(state="ready", items=list(rs), best=pick_best(rs), t=time.time())
+            time.sleep(0.25)
+            while not gone():
+                r = run_ocr(ocr_image); found = match(r["lines"], candidates(items))
+                if not r["front"] and not found:
+                    STATE.update(state="reading", msg="Warframe isn't in front. Switch back to it and the rewards will be read.", t=STATE["t"])
+                elif len(found) >= max(2, best_n) or (found and len(found) > shown_n):
+                    STATE["msg"] = ""
+                    if len(found) != shown_n:
+                        shown_n = len(found); rows = build_rows(found, price_fn, mine["slug"], update); best_n = max(best_n, len(found))
+                        same = 0
+                    else: same += 1
+                    if len(found) >= 4 or same >= 3 or (ocr_image and len(found) >= 2): break      # all cards found, or nothing new for a few reads
+                else: STATE["msg"] = ""
+                time.sleep(0.15)
+            if STATE["id"] != rid: return
+            if mine["slug"] and not any(r["mine"] for r in rows) and mine["name"]:        # OCR never saw our own card: still show it
+                try: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True, "ducats": None, **price_fn(mine["slug"])}
+                except Exception: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True}
+                rows.insert(0, extra)
+            if not rows: STATE.update(state="ready", items=[], best=None, t=time.time(), msg="Couldn't read the reward screen. Make sure Warframe is in Borderless or Windowed Fullscreen.")
+            else: STATE.update(state="ready", items=list(rows), best=pick_best(rows), t=time.time(), msg="")
+            best = STATE["best"]
+            note("Fissure rewards read in %.1fs: %s; best: %s", time.time() - start, ", ".join(f'{r["name"]} {r.get("plat")}p' for r in rows) or "nothing", rows[best]["name"] if best is not None and rows else "n/a")
+            if rows: save({"t": time.time(), "mine": mine["name"], "best": rows[best]["name"] if best is not None else None,
+                           "items": [{"name": r["name"], "plat": r.get("plat"), "ducats": r.get("ducats")} for r in rows]})
+        except Exception as e:
+            STATE.update(state="ready", msg="Reading the screen failed: " + str(e)[:80]); note("Fissure OCR failed: %s", e)
+        finally: busy.release()
+
+    while True:
+        try:
+            if not os.path.exists(logfile): time.sleep(5); continue
+            size = os.path.getsize(logfile)
+            if pos is None: pos = size                         # start at the end: only new events count
+            if size < pos: pos = 0                             # the game restarted and rewrote the log
+            if size > pos:
+                with open(logfile, "rb") as f:
+                    f.seek(pos); chunk = f.read(size - pos); pos = size
+                for line in chunk.decode("utf-8", "replace").splitlines():
+                    if "Created /Lotus/Interface/ProjectionRewardChoice.swf" in line and STATE["state"] != "reading":
+                        STATE.update(state="reading", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None)
+                    elif "local player gets reward" in line:
+                        path = line.split("local player gets reward", 1)[1].strip()
+                        it = mine_item(path, items_fn()) if path != "NULL" else None
+                        mine.update(slug=it["slug"] if it else None, name=it["i18n"]["en"]["name"] if it else None); STATE["mine"] = mine["name"]
+                    elif "ProjectionRewardChoice.lua: Got rewards" in line or "ProjectionRewardChoice.lua: Relic rewards initialized" in line:
+                        # Some reward screens (e.g. Void Cascade) only log "initialized", never "Got rewards", so either line starts the reader (once per screen)
+                        if time.time() - kicked["t"] > 60:
+                            kicked["t"] = time.time(); STATE.update(state="reading", t=time.time()); threading.Thread(target=cycle, args=(STATE["id"],), daemon=True).start()
+                    elif "Relic reward screen shut down" in line or "CloseVoidProjectionRewardScreen" in line:
+                        kicked["t"] = 0; STATE.update(state="closed", t=time.time())
+        except Exception as e:
+            note("Fissure watcher error: %s", e); time.sleep(3)
+        time.sleep(poll)

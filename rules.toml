@@ -1,0 +1,35 @@
+# Repricer rules. Every sell order you own is matched against the cheapest
+# online sell orders for the same item and moved toward the target below.
+platform = "pc"
+
+[defaults]
+undercut = 1          # plat below the cheapest competing sell order
+min_price = 2         # never price below this
+max_change = 15       # skip (flag) any change larger than this many plat
+
+# Per-item overrides by warframe.market slug, e.g.:
+[items.mesa_prime_set]
+min_price = 25
+
+[protect]
+# Never list/reprice prime parts whose frame/weapon you haven't built (checked against Kronos inventory).
+unbuilt_prime_parts = true
+
+[autolist]
+enabled = true
+round_size = 25      # changes per round when applying
+round_pause = 8      # seconds to wait between rounds
+skip_syndicate_mods = true   # leave out mods syndicates sell for standing (Ore Gaze etc.) from Underpriced and Flips
+order_limit = 100    # warframe.market's cap on listings per account; raise it if yours is higher       # must be true for `python wfm.py list --apply` to create orders
+
+[autolist.keep]        # extra copies to hold back per category. Mods/arcanes you have slotted are already excluded automatically.
+primes = 0
+relics = 10
+mods = 1       # a single max-rank copy is never sold; only extras are listed
+arcanes = 1
+
+[autolist.min_price]   # don't bother listing anything priced below this
+primes = 3
+relics = 3
+mods = 5
+arcanes = 10

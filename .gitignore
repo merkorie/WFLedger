@@ -1,0 +1,18 @@
+# browser/app profile
+.app-profile/
+
+# credentials
+token.dat
+
+# personal data, caches, logs
+data/
+logs/
+*.jsonl
+.*.json
+app.log
+settings.json
+queue.txt
+
+# python
+__pycache__/
+*.pyc
