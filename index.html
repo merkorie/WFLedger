@@ -54,6 +54,7 @@ code{background:var(--bg);border:1px solid var(--line);padding:1px 6px;border-ra
 .themes i{display:flex;border-radius:4px;overflow:hidden;border:1px solid #8884}.themes i s{width:20px;height:20px}
 .cust[hidden]{display:none}.cust{display:flex;flex-wrap:wrap;gap:14px;align-items:center}.cust label{display:flex;gap:6px;align-items:center}
 input[type=color]{width:34px;height:26px;padding:0;border:1px solid var(--line);border-radius:4px;background:none;cursor:pointer}
+.alf{display:grid;gap:6px}.alf-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.alf-l{display:inline-block;min-width:130px}
 .tag{font-size:12px;padding:0 7px;border-radius:4px;background:var(--raise);color:var(--mut)}.tag.p{color:var(--warn)}
 @media(max-width:820px){body{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:column;padding:14px}nav{flex-direction:row;overflow-x:auto;gap:2px}nav .gt{display:none}nav .grp{flex-direction:row}nav button{white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:0}nav button.on{border-bottom-color:var(--acc)}.top,main{padding-left:16px;padding-right:16px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -93,11 +94,11 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 async function get(p){const r=await fetch(p);const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 async function post(p,b){const r=await fetch(p,{method:"POST",headers:{"X-Secret":SECRET,"Content-Type":"application/json"},body:JSON.stringify(b||{})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.borderLeftColor=bad?"var(--bad)":"var(--acc)";t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",4500)}
-const tabs={world:"World",inv:"Inventory",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",deals:"Underpriced",flips:"Flips",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
+const tabs={world:"World",inv:"Inventory",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",alf:"Autolist filters",deals:"Underpriced",flips:"Flips",factions:"Faction mods",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
 setInterval(()=>fetch("/api/ping").catch(()=>{}),5000);fetch("/api/ping").catch(()=>{});
 addEventListener("pagehide",()=>{try{fetch("/api/bye",{keepalive:true})}catch(e){}});
-let tab="inv",S=null,filt={cat:"",q:"",hide:true,multi:false,minv:0,vault:"",setc:false,fav:false};
-const groups=[["Market",["inv","autolist","deals","flips","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
+let tab="inv",S=null,filt={cat:"",q:"",hide:true,multi:false,minv:0,vault:"",setc:false,fav:false,nfs:false};
+const groups=[["Market",["inv","autolist","alf","deals","flips","factions","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
 $("#nav").innerHTML=groups.map(([g,ks])=>`<div class="grp"><div class="gt">${g}</div>${ks.map(k=>`<button data-k="${k}">${tabs[k]}</button>`).join("")}</div>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.k){tab=e.target.dataset.k;render()}};
 async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,1);return}
@@ -111,29 +112,32 @@ async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,
  if(tab==="inv")render()}
 let wasSyncing=false;
 document.addEventListener("click",async e=>{if(e.target.id==="b-sync"){try{await post("/api/inventory/sync");toast("syncing…");refresh()}catch(x){toast(x.message,1)}}});
-function render(){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));$("#page-title").textContent=tabs[tab];({world:rWorld,inv:rInv,orders:rOrders,sync:rSync,invest:rInvest,relics:rRelics,progress:rProgress,autolist:rAutolist,deals:rDeals,flips:rFlips,trades:rTrades,analytics:rAnalytics,rivens:rRivens,sets:rSets,foundry:rFoundry,mastery:rMastery,stats:rStats,checklist:rChecklist,notes:rNotes,alerts:rAlerts,fiss:rFiss,rep:rRep,set:rSet})[tab]()}
+function render(){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));$("#page-title").textContent=tabs[tab];({world:rWorld,inv:rInv,orders:rOrders,sync:rSync,invest:rInvest,relics:rRelics,progress:rProgress,autolist:rAutolist,alf:rAlf,deals:rDeals,flips:rFlips,factions:rFactions,trades:rTrades,analytics:rAnalytics,rivens:rRivens,sets:rSets,foundry:rFoundry,mastery:rMastery,stats:rStats,checklist:rChecklist,notes:rNotes,alerts:rAlerts,fiss:rFiss,rep:rRep,set:rSet})[tab]()}
 const money=n=>n==null?'<span class="mut">–</span>':n+"p";
 
 function rInv(){if(!S){$("#main").textContent="loading…";return}
- const hs=S.holdings.filter(h=>(!filt.cat||h.cat===filt.cat)&&(!filt.hide||!h.protected)&&h.name.toLowerCase().includes(filt.q.toLowerCase())&&(!filt.multi||h.count>1)&&(!filt.minv||(h.sell||0)>=filt.minv)&&(!filt.vault||(filt.vault==="v")===h.vaulted)&&(!filt.setc||h.set_complete)&&(!filt.fav||h.fav));
+ const hs=S.holdings.filter(h=>(!filt.cat||h.cat===filt.cat)&&(!filt.hide||!h.protected)&&h.name.toLowerCase().includes(filt.q.toLowerCase())&&(!filt.multi||h.count>1)&&(!filt.minv||(h.sell||0)>=filt.minv)&&(!filt.vault||(filt.vault==="v")===h.vaulted)&&(!filt.setc||h.set_complete)&&(!filt.fav||h.fav)&&(!filt.nfs||h.nfs));
  const priced=hs.filter(h=>h.value!=null).length;
  $("#main").innerHTML=`<div class="row"><div class="card">Sellable value (priced)<b>${S.value.toLocaleString()}p</b></div>
  <div class="card">Items shown<b>${hs.length}</b><span class="mut">${priced} priced</span></div>
- <div class="card">Protected<b>${S.holdings.filter(h=>h.protected).length}</b><span class="mut">parts of unbuilt primes</span></div></div>
+ <div class="card">Protected<b>${S.holdings.filter(h=>h.protected).length}</b><span class="mut">parts of unbuilt primes</span></div>
+ <div class="card">Not for sale<b>${S.holdings.filter(h=>h.nfs).length}</b><span class="mut">never listed by Autolist</span></div></div>
  <div class="row"><select id="f-cat"><option value="">all categories</option>${["primes","relics","mods","arcanes"].map(c=>`<option ${filt.cat===c?"selected":""}>${c}</option>`).join("")}</select>
- <input type="text" id="f-q" placeholder="search…" value="${esc(filt.q)}"><label><input type="checkbox" id="f-h" ${filt.hide?"checked":""}> hide protected</label> <label><input type="checkbox" id="f-m" ${filt.multi?"checked":""}> more than one owned</label> <select id="f-vt"><option value="">vaulted + not</option><option value="v" ${filt.vault==="v"?"selected":""}>vaulted only</option><option value="n" ${filt.vault==="n"?"selected":""}>not vaulted</option></select> <label><input type="checkbox" id="f-s" ${filt.setc?"checked":""}> full set held</label> <label><input type="checkbox" id="f-fv" ${filt.fav?"checked":""}> favorites</label> <select id="f-v">${[0,5,10,15,25,50].map(v=>`<option value="${v}" ${filt.minv===v?"selected":""}>${v?"min "+v+"p":"any price"}</option>`).join("")}</select>
+ <input type="text" id="f-q" placeholder="search…" value="${esc(filt.q)}"><label><input type="checkbox" id="f-h" ${filt.hide?"checked":""}> hide protected</label> <label><input type="checkbox" id="f-m" ${filt.multi?"checked":""}> more than one owned</label> <select id="f-vt"><option value="">vaulted + not</option><option value="v" ${filt.vault==="v"?"selected":""}>vaulted only</option><option value="n" ${filt.vault==="n"?"selected":""}>not vaulted</option></select> <label><input type="checkbox" id="f-s" ${filt.setc?"checked":""}> full set held</label> <label><input type="checkbox" id="f-fv" ${filt.fav?"checked":""}> favorites</label> <label><input type="checkbox" id="f-nf" ${filt.nfs?"checked":""}> not for sale</label> <select id="f-v">${[0,5,10,15,25,50].map(v=>`<option value="${v}" ${filt.minv===v?"selected":""}>${v?"min "+v+"p":"any price"}</option>`).join("")}</select>
  <button class="b pri" id="b-price">Fetch prices${filt.cat?" for "+filt.cat:""}</button><span class="note">fetches ~2 items/second, up to 150 per click; cached 15 min</span></div>
  <table><tr><th></th><th>Item</th><th>Cat</th><th class="n">Own</th><th class="n">Sell qty</th><th class="n">Market low</th><th class="n">Best bid</th><th class="n" title="Trades per day across the whole market over the last 14 days, for this rank or refinement">Sold/day</th><th class="n">Suggested</th><th></th></tr>
- ${hs.slice(0,400).map((h,i)=>`<tr><td><span data-fav="${S.holdings.indexOf(h)}" style="cursor:pointer;color:${h.fav?"var(--warn)":"var(--mut)"}">${h.fav?"★":"☆"}</span></td><td>${esc(h.name)} ${h.vaulted?`<span class="tag p">vaulted</span>`:""}${h.set_complete?`<span class="tag">full set</span>`:""}${h.rank!=null&&h.rank>0?`<span class="tag">rank ${h.rank}</span>`:""}${h.subtype?`<span class="tag">${h.subtype}</span>`:""}${h.protected?`<span class="tag p">protected</span>`:""}${h.in_use?`<span class="tag">${h.in_use} equipped</span>`:""}</td>
+ ${hs.slice(0,400).map((h,i)=>`<tr><td><span data-fav="${S.holdings.indexOf(h)}" style="cursor:pointer;color:${h.fav?"var(--warn)":"var(--mut)"}">${h.fav?"★":"☆"}</span></td><td>${esc(h.name)} ${h.vaulted?`<span class="tag p">vaulted</span>`:""}${h.set_complete?`<span class="tag">full set</span>`:""}${h.rank!=null&&h.rank>0?`<span class="tag">rank ${h.rank}</span>`:""}${h.subtype?`<span class="tag">${h.subtype}</span>`:""}${h.protected?`<span class="tag p">protected</span>`:""}${h.nfs?`<span class="tag p">not for sale</span>`:""}${h.in_use?`<span class="tag">${h.in_use} equipped</span>`:""}</td>
  <td class="mut">${h.cat}</td><td class="n">${h.count}</td><td class="n">${h.sell_qty}</td><td class="n">${money(h.sell)}</td><td class="n">${money(h.buy)}</td><td class="n ${h.per_day===0?"warn":"mut"}">${h.per_day==null?"":h.per_day}</td>
  <td class="n ${h.below_floor?"warn":""}">${money(h.suggest)}</td>
  <td>${h.suggest!=null&&!h.protected&&h.sell_qty>0&&!h.below_floor?`<button class="b" data-list="${S.holdings.indexOf(h)}">List</button>`:""}
+ <button class="b" data-nfs="${S.holdings.indexOf(h)}" title="${h.nfs?"Let Autolist sell this again":"Keep this: Autolist will never list it, and removes any listing of it"}">${h.nfs?"Allow sale":"Not for sale"}</button>
  <button class="b" data-buy="${S.holdings.indexOf(h)}">Buyers</button></td></tr>`).join("")}</table>
  ${hs.length>400?`<p class="note">showing 400 of ${hs.length}; narrow with the filters</p>`:""}<div id="buyers"></div>`;
  $("#f-cat").onchange=e=>{filt.cat=e.target.value;rInv()};$("#f-q").oninput=e=>{filt.q=e.target.value;clearTimeout(rInv._t);rInv._t=setTimeout(()=>{rInv();$("#f-q").focus();$("#f-q").setSelectionRange(99,99)},250)};
- $("#f-h").onchange=e=>{filt.hide=e.target.checked;rInv()};$("#f-m").onchange=e=>{filt.multi=e.target.checked;rInv()};$("#f-v").onchange=e=>{filt.minv=+e.target.value;rInv()};$("#f-vt").onchange=e=>{filt.vault=e.target.value;rInv()};$("#f-s").onchange=e=>{filt.setc=e.target.checked;rInv()};$("#f-fv").onchange=e=>{filt.fav=e.target.checked;rInv()};
+ $("#f-h").onchange=e=>{filt.hide=e.target.checked;rInv()};$("#f-m").onchange=e=>{filt.multi=e.target.checked;rInv()};$("#f-v").onchange=e=>{filt.minv=+e.target.value;rInv()};$("#f-vt").onchange=e=>{filt.vault=e.target.value;rInv()};$("#f-s").onchange=e=>{filt.setc=e.target.checked;rInv()};$("#f-fv").onchange=e=>{filt.fav=e.target.checked;rInv()};$("#f-nf").onchange=e=>{filt.nfs=e.target.checked;rInv()};
  $("#b-price").onclick=async()=>{try{const r=await post("/api/prices",{cat:filt.cat||null});toast(`queued ${r.queued} items`)}catch(e){toast(e.message,1)}};
  document.querySelectorAll("[data-fav]").forEach(b=>b.onclick=async()=>{const x=S.holdings[b.dataset.fav];const r=await post("/api/favorite",{key:`${x.slug}|${x.rank}|${x.subtype}`});x.fav=r.fav;rInv()});
+ document.querySelectorAll("[data-nfs]").forEach(b=>b.onclick=async()=>{const h=S.holdings[b.dataset.nfs];try{const r=await post("/api/notforsale",{key:`${h.slug}|${h.rank}|${h.subtype}`,on:!h.nfs});h.nfs=r.nfs;h.sell_qty=r.nfs?0:h.count;toast(r.nfs?h.name+" is now not for sale":h.name+" can be sold again");refresh()}catch(e){toast(e.message,1)}});
  document.querySelectorAll("[data-list]").forEach(b=>b.onclick=async()=>{const h=S.holdings[b.dataset.list];
   if(!confirm(`List ${h.sell_qty} × ${h.name} at ${h.suggest}p on warframe.market?`))return;
   try{await post("/api/order/create",{slug:h.slug,rank:h.rank,subtype:h.subtype,quantity:h.sell_qty,platinum:h.suggest});toast("listed "+h.name)}catch(e){toast(e.message,1)}});
@@ -317,6 +321,30 @@ async function rAutolist(){clearInterval(alT);const a=await get("/api/autolist")
   try{await post("/api/autolist/apply",{ids});rAutolist()}catch(e){toast(e.message,1)}};
  if(busy)alT=setInterval(()=>{if(tab!=="autolist")return clearInterval(alT);rAutolist()},2500)}
 
+const ALF_GROUPS=[["Keep back","Extra copies Autolist holds back from selling in each category. Mods and arcanes you have slotted are already excluded automatically.",["autolist.keep.primes","autolist.keep.relics","autolist.keep.mods","autolist.keep.arcanes"]],
+ ["Minimum price","Autolist won't list anything whose suggested price is below this (plat).",["autolist.min_price.primes","autolist.min_price.relics","autolist.min_price.mods","autolist.min_price.arcanes"]],
+ ["What to include","",["autolist.skip_syndicate_mods","autolist.list_relics","protect.unbuilt_prime_parts"]],
+ ["Limits and pacing","",["autolist.order_limit","autolist.round_size","autolist.round_pause"]]];
+const ALF_HELP={"autolist.skip_syndicate_mods":"Leave out mods syndicates sell for standing (Ore Gaze etc.) from Underpriced and Flips","autolist.list_relics":"Relics rarely sell and are worth more cracked. Off removes existing relic listings and never makes new ones","protect.unbuilt_prime_parts":"Never list parts of primes you haven't built (checked against your inventory)","autolist.order_limit":"warframe.market's cap on listings per account","autolist.round_size":"Changes made per round when applying","autolist.round_pause":"Wait between rounds"};
+async function rAlf(){const x=await get("/api/autolist/filters"),F=Object.fromEntries(x.fields.map(f=>[f.path,f]));
+ const fld=p=>{const f=F[p],lab=f.label.replace(/^[^:]+: /,"");return f.kind==="bool"
+  ?`<label class="alf-r"><input type="checkbox" data-f="${p}" ${f.value?"checked":""}> <span>${esc(f.label)}</span> ${f.changed?`<span class="tag p">edited</span>`:""}<span class="mut"> ${esc(ALF_HELP[p]||"")}</span></label>`
+  :`<label class="alf-r"><span class="alf-l">${esc(ALF_HELP[p]?f.label:lab)}</span> <input type="number" data-f="${p}" value="${f.value}" min="${f.min}" max="${f.max}" step="1" style="width:84px"> ${f.changed?`<span class="tag p">edited</span> <span class="mut">rules.toml: ${f.default}</span>`:""}<span class="mut"> ${esc(ALF_HELP[p]||"")}</span></label>`};
+ const nf=x.not_for_sale;
+ $("#main").innerHTML=`<p class="note">Edit the rules Autolist uses to decide what to list, keep and remove. Saved here they override <code>rules.toml</code> straight away (no restart), and "Reset" goes back to what <code>rules.toml</code> says. Autolist itself is <b class="${x.enabled?"ok":"warn"}">${x.enabled?"switched on":"switched off"}</b> in <code>rules.toml</code>; that safety switch is only changed there. Changes apply the next time you build a plan.</p>
+ ${ALF_GROUPS.map(([t,d,ps])=>`<h3>${t}</h3>${d?`<p class="note">${d}</p>`:""}<div class="alf">${ps.map(fld).join("")}</div>`).join("")}
+ <div class="row" style="margin-top:12px"><button class="b pri" id="alf-save">Save filters</button><button class="b" id="alf-reset" ${x.fields.some(f=>f.changed)?"":"disabled"}>Reset to rules.toml</button></div>
+ <h3>Not for sale (${nf.length})</h3>
+ <p class="note">Items you're keeping. Autolist never lists them and removes any existing listing of them. Mark or unmark items with the "Not for sale" button on the Inventory tab, or add one here.</p>
+ <div class="row"><input type="text" id="nf-q" list="nf-opts" placeholder="add an item you own…" style="width:260px"><datalist id="nf-opts">${(S?S.holdings:[]).filter(h=>!h.nfs).slice(0,3000).map(h=>`<option value="${esc(h.name)}${h.rank?" (rank "+h.rank+")":""}${h.subtype?" ["+h.subtype+"]":""}">`).join("")}</datalist><button class="b" id="nf-add">Mark not for sale</button></div>
+ ${nf.length?`<table><tr><th>Item</th><th class="n">Own</th><th></th></tr>${nf.map((n,i)=>`<tr><td>${esc(n.name)} ${n.rank?`<span class="tag">rank ${n.rank}</span>`:""}${n.subtype?`<span class="tag">${esc(n.subtype)}</span>`:""}</td><td class="n ${n.count?"":"mut"}">${n.count||"none now"}</td><td><button class="b" data-un="${i}">Allow sale</button></td></tr>`).join("")}</table>`:'<p class="mut">Nothing marked yet.</p>'}`;
+ const vals=()=>Object.fromEntries([...document.querySelectorAll("[data-f]")].map(e=>[e.dataset.f,e.type==="checkbox"?e.checked:e.value]));
+ $("#alf-save").onclick=async()=>{try{await post("/api/autolist/filters",{values:vals()});toast("Filters saved");rAlf();refresh()}catch(e){toast(e.message,1)}};
+ $("#alf-reset").onclick=async()=>{if(!confirm("Throw away your edits and use the values in rules.toml?"))return;try{await post("/api/autolist/filters",{reset:true});toast("Back to rules.toml");rAlf();refresh()}catch(e){toast(e.message,1)}};
+ document.querySelectorAll("[data-un]").forEach(b=>b.onclick=async()=>{try{await post("/api/notforsale",{key:nf[b.dataset.un].key,on:false});rAlf();refresh()}catch(e){toast(e.message,1)}});
+ $("#nf-add").onclick=async()=>{const v=$("#nf-q").value.trim().toLowerCase();if(!v)return;const h=(S?S.holdings:[]).find(h=>(h.name+(h.rank?" (rank "+h.rank+")":"")+(h.subtype?" ["+h.subtype+"]":"")).toLowerCase()===v)||(S?S.holdings:[]).filter(h=>h.name.toLowerCase()===v)[0];
+  if(!h)return toast("Pick an item from the list (it has to be in your inventory).",1);try{await post("/api/notforsale",{key:`${h.slug}|${h.rank}|${h.subtype}`,on:true});toast(h.name+" is now not for sale");rAlf();refresh()}catch(e){toast(e.message,1)}}}
+
 let fsT=null;
 async function rFiss(){clearInterval(fsT);const x=await get("/api/fissure");
  const rowsT=(its,best)=>`<table><tr><th>Item</th><th class="n">Price</th><th class="n">Ducats</th><th></th></tr>${its.map((r,i)=>`<tr><td>${i===best?"★ ":""}${esc(r.name)}</td><td class="n ${i===best?"ok":""}">${r.plat!=null?r.plat+"p":esc(r.note||"no sellers")}</td><td class="n mut">${r.ducats||""}</td><td class="mut">${r.mine?"yours":""}</td></tr>`).join("")}</table>`;
@@ -355,6 +383,24 @@ async function rFlips(){clearInterval(flT);const x=await get("/api/flips");const
   if(!confirm(`Place a buy order for 1 × ${r.name} at ${r.buy_at}p on warframe.market?\nYou plan to sell it at about ${r.sell_at}p. Nothing is spent until a seller accepts.`))return;
   try{await post("/api/flips/buy",{slug:r.slug,rank:r.rank,subtype:r.subtype,platinum:r.buy_at,quantity:1});toast("Buy order placed")}catch(e){toast(e.message,1)}});
  if(run)flT=setInterval(()=>{if(tab!=="flips")return clearInterval(flT);rFlips()},3000)}
+let fcT=null,fcF={sort:"turnover",pd:0.5,q:""};
+async function rFactions(){clearInterval(fcT);const x=await get("/api/factions");const run=x.state==="running";
+ const q=fcF.q.toLowerCase(),rows=x.rows.filter(r=>(r.per_day||0)>=fcF.pd&&(!q||(r.name+" "+r.frame+" "+r.syndicates.join(" ")).toLowerCase().includes(q))).sort((a,b)=>(b[fcF.sort]||0)-(a[fcF.sort]||0));
+ const top=rows.slice(0,3),p=v=>v==null?"–":v+"p";
+ $("#main").innerHTML=`<p class="note">Warframe augment mods that syndicates sell for standing (Ore Gaze, Pilfering Strangledome and the like). They cost standing, not plat, so the question is which ones sell best on warframe.market. <b>Plat/day</b> is demand times price: how much platinum really changes hands for that mod each day, so high means plenty of buyers paying well. <b>Plat per 1k standing</b> is what one sale earns for each 1,000 standing you spend buying it. Prices are for unranked mods, which is what the syndicate hands you.</p>
+ <div class="row"><button class="b pri" id="fc-go" ${run?"disabled":""}>${run?`Scanning ${x.done} of ${x.total}…`:"Scan syndicate mods"}</button>
+  <label>sort by <select id="fc-s">${[["turnover","Plat/day (demand × price)"],["per_day","Sold/day"],["avg","Price"],["per_k","Plat per 1k standing"]].map(([k,t])=>`<option value="${k}" ${fcF.sort===k?"selected":""}>${t}</option>`).join("")}</select></label>
+  <label>sells at least <input type="number" id="fc-pd" value="${fcF.pd}" min="0" step="0.1" style="width:56px">/day</label>
+  <label>search <input id="fc-q" value="${esc(fcF.q)}" placeholder="frame or syndicate" style="width:140px"></label>
+  <span class="note">${x.ts?"last scan "+new Date(x.ts*1000).toLocaleTimeString():""}</span></div>
+ ${x.state==="error"?`<p class="bad">${esc(x.msg)}</p>`:""}
+ ${x.state==="done"?(rows.length?`<p>Best by this sort: ${top.map(r=>`<b>${esc(r.name)}</b> (${r.turnover}p/day, ~${r.avg??r.ask}p each)`).join(", ")}.</p>
+ <table><tr><th>Mod</th><th>Frame</th><th class="n" title="Market-wide trades per day, last 14 days">Sold/day</th><th class="n" title="Volume-weighted average sale, last 14 days">Avg sale</th><th class="n">Lowest seller</th><th class="n">Highest buyer</th><th class="n">Plat/day</th><th class="n">Plat per 1k standing</th><th>Buy from</th></tr>
+ ${rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="mut">${esc(r.frame)}</td><td class="n">${r.per_day??"?"}</td><td class="n">${p(r.avg)}</td><td class="n">${p(r.ask)} <span class="mut">(${r.n_sell})</span></td><td class="n">${p(r.bid)} <span class="mut">(${r.n_buy})</span></td><td class="n"><b>${r.turnover}p</b></td><td class="n">${r.per_k}p</td><td class="mut">${esc(r.syndicates.join(", "))} · ${(r.standing/1000)}k</td></tr>`).join("")}</table>
+ <p class="note">${x.msg} ${x.rows.length-rows.length?`${x.rows.length-rows.length} more are hidden by your filters.`:""} Numbers in brackets are how many online orders sit on that side. Mods nobody traded recently skip the order lookup, so they show no seller or buyer.</p>`:'<p class="mut">Nothing fits those filters.</p>'):'<p class="mut">Scan to price every syndicate augment (a few minutes the first time, quicker after).</p>'}`;
+ $("#fc-go").onclick=async()=>{await post("/api/factions/run");rFactions()};
+ const re=()=>{fcF.sort=$("#fc-s").value;fcF.pd=+$("#fc-pd").value||0;fcF.q=$("#fc-q").value;rFactions()};["fc-s","fc-pd","fc-q"].forEach(id=>$("#"+id).onchange=re);
+ if(run)fcT=setInterval(()=>{if(tab!=="factions")return clearInterval(fcT);rFactions()},3000)}
 let dlT=null,dlF={pct:40,gap:5};
 async function rDeals(){clearInterval(dlT);const x=await get("/api/snipe");const run=x.state==="running";
  const rows=x.rows.filter(r=>r.discount>=dlF.pct&&r.gap>=dlF.gap);

@@ -25,13 +25,55 @@ PORT = int(os.environ.get("WFL_PORT", 8765))
 SECRET = secrets.token_urlsafe(16)
 SCHEME = os.environ.get("WFM_SCHEME", "Bearer")
 LOCK = threading.Lock()                       # wfm.call keeps global rate-limit state
-rules = lambda: tomllib.load(open(os.path.join(HERE, "rules.toml"), "rb"))
-
 def settings_path(): return os.path.join(HERE, "settings.json")
 def get_settings():
     try: return json.load(open(settings_path()))
     except (OSError, ValueError): return {"auto_sync": False}
 def set_settings(d): json.dump(d, open(settings_path(), "w"))
+
+# Autolist filters you can edit on the "Autolist filters" tab. They're saved in settings.json and laid over rules.toml,
+# so rules.toml keeps its comments and stays the fallback. (autolist.enabled is deliberately NOT editable here: it's the safety switch.)
+FILTER_FIELDS = [   # (path, kind, min, max, label)
+    ("autolist.keep.primes", "int", 0, 9999, "Keep back: prime parts"), ("autolist.keep.relics", "int", 0, 9999, "Keep back: relics"),
+    ("autolist.keep.mods", "int", 0, 9999, "Keep back: mods"), ("autolist.keep.arcanes", "int", 0, 9999, "Keep back: arcanes"),
+    ("autolist.min_price.primes", "int", 0, 100000, "Minimum price: prime parts"), ("autolist.min_price.relics", "int", 0, 100000, "Minimum price: relics"),
+    ("autolist.min_price.mods", "int", 0, 100000, "Minimum price: mods"), ("autolist.min_price.arcanes", "int", 0, 100000, "Minimum price: arcanes"),
+    ("autolist.skip_syndicate_mods", "bool", 0, 0, "Skip syndicate mods"), ("autolist.list_relics", "bool", 0, 0, "List relics"),
+    ("autolist.order_limit", "int", 1, 10000, "Listing limit"), ("autolist.round_size", "int", 5, 500, "Changes per round"),
+    ("autolist.round_pause", "int", 0, 600, "Seconds between rounds"), ("protect.unbuilt_prime_parts", "bool", 0, 0, "Protect unbuilt primes"),
+]
+def _dig(d, path):
+    for k in path.split("."):
+        if not isinstance(d, dict) or k not in d: return None
+        d = d[k]
+    return d
+def _put(d, path, v):
+    *ks, last = path.split(".")
+    for k in ks: d = d.setdefault(k, {})
+    d[last] = v
+
+def rules_file(): return tomllib.load(open(os.path.join(HERE, "rules.toml"), "rb"))
+def rules():
+    r = rules_file(); ov = get_settings().get("filters", {})
+    for path, kind, *_ in FILTER_FIELDS:
+        if path in ov: _put(r, path, ov[path])
+    return r
+
+def clean_filters(raw):
+    """Validate what the page sent: {path: value} for known fields only."""
+    out = {}
+    for path, kind, lo, hi, label in FILTER_FIELDS:
+        if path not in raw: continue
+        v = raw[path]
+        if kind == "bool": out[path] = bool(v)
+        else:
+            try: n = int(float(v))
+            except (TypeError, ValueError): raise ValueError(f"{label}: '{v}' isn't a number")
+            if not lo <= n <= hi: raise ValueError(f"{label} must be between {lo} and {hi}")
+            out[path] = n
+    return out
+
+def nfs_key(slug, rank, subtype): return f'{slug}|{"null" if rank is None else rank}|{"null" if subtype is None else subtype}'
 
 ACTLOG = os.path.join(HERE, "actions.jsonl")
 def log_action(kind, item, detail="", ok=True, source="manual"):
@@ -197,15 +239,16 @@ def holdings():
     items = wfm.items_cached()
     name = {i["slug"]: i["i18n"]["en"]["name"] for i in items}
     r = rules(); al = r.get("autolist", {}); keep, floor = al.get("keep", {}), al.get("min_price", {})
-    d = r["defaults"]; out = []; favs = set(get_settings().get("favorites", []))
+    d = r["defaults"]; out = []; st = get_settings(); favs = set(st.get("favorites", [])); nfs = set(st.get("not_for_sale", []))
     for h in inventory.holdings(items):
         k = key(h["slug"], h["rank"], h["subtype"]); p = PRICES.get(k, {})
-        qty = max(h["count"] - keep.get(h["cat"], 0), 0)
+        k_nfs = nfs_key(h["slug"], h["rank"], h["subtype"]) in nfs
+        qty = 0 if k_nfs else max(h["count"] - keep.get(h["cat"], 0), 0)       # "not for sale" = nothing is ever spare
         sugg = None
         if p.get("sell") is not None:
             sugg = max(p["sell"] - d["undercut"], d["min_price"])
         out.append({**h, "name": name.get(h["slug"], h["slug"]), "tradable": h["slug"] in name,
-                    "protected": h["built"] is False, "fav": f'{h["slug"]}|{"null" if h["rank"] is None else h["rank"]}|{"null" if h["subtype"] is None else h["subtype"]}' in favs, "sell_qty": qty, "sell": p.get("sell"),
+                    "protected": h["built"] is False, "nfs": k_nfs, "fav": f'{h["slug"]}|{"null" if h["rank"] is None else h["rank"]}|{"null" if h["subtype"] is None else h["subtype"]}' in favs, "sell_qty": qty, "sell": p.get("sell"),
                     "buy": p.get("buy"), "suggest": sugg, "per_day": per_day(h["slug"], h["rank"], h["subtype"]),
                     "below_floor": sugg is not None and sugg < floor.get(h["cat"], 0),
                     "value": (p["sell"] or 0) * h["count"] if p.get("sell") is not None else None})
@@ -516,6 +559,61 @@ def run_flips(max_items=80):
         FLIP.update(state="done", rows=sorted(rows, key=lambda r: -r["profit_day"]), ts=time.time(), msg=f"Checked {len(todo)} of the most active items.")
     except Exception as e: FLIP.update(state="error", msg=str(e)[:200]); LOG.exception("Flip scan failed")
 
+# ---------- faction mods: Warframe augments that syndicates sell for standing (Ore Gaze, Pilfering Strangledome...) ----------
+FACTION = {"state": "idle", "done": 0, "total": 0, "rows": [], "ts": 0, "msg": ""}
+
+def syndicate_offers():
+    """{lowercase mod name: {"standing": cheapest cost, "syndicates": [names]}} for every syndicate offering, from the game's drop data."""
+    out = {}
+    def walk(x, syn):
+        if isinstance(x, dict):
+            if "standing" in x and "item" in x:
+                o = out.setdefault(re.sub(r"\s*\([^)]*\)\s*$", "", x["item"]).lower(), {"standing": x["standing"], "syndicates": []})
+                o["standing"] = min(o["standing"], x["standing"])
+                if syn not in o["syndicates"]: o["syndicates"].append(syn)
+            for k, v in x.items(): walk(v, k if syn is None else syn)
+        elif isinstance(x, list):
+            for v in x: walk(v, syn)
+    try: walk(json.load(open(os.path.join(HERE, "data", "export", "DropsAll.json"), encoding="utf-8", errors="replace")).get("syndicates", {}), None)
+    except (OSError, ValueError): LOG.warning("Drop data not found, so syndicate mods can't be listed")
+    return out
+
+def run_factions():
+    """Every tradable Warframe augment a syndicate sells for standing. These cost standing, not plat, so the useful question is which sell
+    best on the market: demand (trades a day) x price. Unranked is what the syndicate hands you, so that's the rank checked."""
+    if FACTION["state"] == "running": return
+    FACTION.update(state="running", done=0, total=0, rows=[], msg="")
+    try:
+        offers = syndicate_offers()
+        if not offers: raise RuntimeError("Game drop data (data/export/DropsAll.json) is missing. Refresh game data first.")
+        mods = [(i, offers[i["i18n"]["en"]["name"].lower()]) for i in wfm.items_cached()
+                if "mod" in i.get("tags", []) and "augment" in i.get("tags", []) and "warframe" in i.get("tags", []) and i["i18n"]["en"]["name"].lower() in offers]
+        FACTION["total"] = len(mods); rows = []
+        for m, off in mods:
+            slug, name = m["slug"], m["i18n"]["en"]["name"]
+            frame = next((t for t in m["tags"] if t not in ("mod", "warframe", "augment", "rare", "uncommon", "common", "legendary")), "")
+            demand_fetch(slug)
+            pd = per_day(slug, 0, None)
+            avg = next((r.get("price") for r in DEMAND.get(slug, {}).get("rows", []) if (r["rank"] or 0) == 0 and r["subtype"] is None), None)
+            ask = bid = None; n_sell = n_buy = 0
+            if pd:                                                     # skip order lookups for mods nobody trades
+                try:
+                    t = api("GET", f"/orders/item/{slug}/top?rank=0")["data"]
+                    sells = sorted(o["platinum"] for o in t["sell"] if o["user"].get("status") in ("ingame", "online"))
+                    buys = sorted((o["platinum"] for o in t["buy"] if o["user"].get("status") in ("ingame", "online")), reverse=True)
+                    ask, bid, n_sell, n_buy = (sells[0] if sells else None), (buys[0] if buys else None), len(sells), len(buys)
+                except Exception as e: LOG.warning("Faction mod lookup failed for %s: %s", slug, str(e)[:100])
+            FACTION["done"] += 1
+            price = avg or ask or 0                                    # what it really trades for beats what sellers hope for
+            rows.append({"name": name, "slug": slug, "frame": frame, "standing": off["standing"], "syndicates": off["syndicates"],
+                         "ask": ask, "bid": bid, "avg": avg, "n_sell": n_sell, "n_buy": n_buy, "per_day": pd,
+                         "turnover": round((pd or 0) * price, 1),       # plat changing hands per day: demand x price
+                         "per_k": round(1000 * price / off["standing"], 2) if off["standing"] else 0})   # plat earned per 1,000 standing spent
+        demand_save()
+        LOG.info("Faction mod scan: %d syndicate augments", len(rows))
+        FACTION.update(state="done", rows=sorted(rows, key=lambda r: -r["turnover"]), ts=time.time(), msg=f"Checked {len(mods)} syndicate Warframe augments (unranked).")
+    except Exception as e: FACTION.update(state="error", msg=str(e)[:200]); LOG.exception("Faction mod scan failed")
+
 def buyers_for(slug, rank, subtype):
     name = next((i["i18n"]["en"]["name"] for i in wfm.items_cached() if i["slug"] == slug), slug)
     t = api("GET", f"/orders/item/{slug}/top" + _q(rank, subtype))["data"]["buy"]
@@ -664,6 +762,18 @@ def riv_watch_loop():
         time.sleep(120)
 
 
+def filters_view():
+    """Everything the Autolist filters tab shows: effective values, rules.toml values, which ones you changed, and your Not for sale items."""
+    base = rules_file(); ov = get_settings().get("filters", {}); eff = rules()
+    names = {i["slug"]: i["i18n"]["en"]["name"] for i in wfm.items_cached()}
+    held = {nfs_key(h["slug"], h["rank"], h["subtype"]): h["count"] for h in inventory.holdings(wfm.items_cached())}
+    nfs = []
+    for k in get_settings().get("not_for_sale", []):
+        slug, rank, sub = (k.split("|") + [None, None])[:3]
+        nfs.append({"key": k, "name": names.get(slug, slug), "rank": None if rank in (None, "null") else int(rank), "subtype": None if sub in (None, "null") else sub, "count": held.get(k, 0)})
+    return {"fields": [{"path": p, "kind": kd, "min": lo, "max": hi, "label": lb, "value": _dig(eff, p), "default": _dig(base, p), "changed": p in ov} for p, kd, lo, hi, lb in FILTER_FIELDS],
+            "enabled": eff.get("autolist", {}).get("enabled", False), "not_for_sale": sorted(nfs, key=lambda x: x["name"].lower())}
+
 # ---------- autolist: one plan covering new listings, repricing and removing bad listings ----------
 PING = {"last": 0, "bye": 0}      # the open page pings every few seconds; the desktop launcher quits when they stop
 def on_trade(t):
@@ -735,6 +845,7 @@ def autolist_plan(optimize=False):
     skip_relics = not al.get("list_relics", False)          # relics rarely sell and are worth more cracked: never list them, remove existing listings
     relic_slugs = {i["slug"] for i in wfm.items_cached() if "relic" in i.get("tags", [])}
     prot = {h["slug"] for h in hs if h["protected"]}
+    nfs_held = {(h["slug"], h["rank"], h["subtype"]) for h in hs if h["nfs"]}
     listed = {(o["slug"], o["rank"], o["subtype"]) for o in orders}
     ids = {i["slug"]: i["id"] for i in wfm.items_cached()}
     rows = []; AUTO["total"] = len(orders); AUTO["done"] = 0
@@ -755,6 +866,7 @@ def autolist_plan(optimize=False):
         if o["slug"] in prot: add(action="delete", note="its prime isn't built", **base); continue
         if have <= 0: add(action="delete", note="you no longer hold it", **base); continue
         spare = sellable.get(kk, have)
+        if kk in nfs_held: add(action="delete", note="marked Not for sale", **base); continue
         if spare <= 0: add(action="delete", note=f"you hold {have}, keeping {have - spare} back (autolist.keep)", **base); continue
         if spare < o["quantity"]: add(action="qty", new=spare, note=f"you hold {have}, keeping {have - spare} back, listed {o['quantity']}", **base); continue
         try: new, rr, note = api_target(o, r)
@@ -936,9 +1048,11 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"holdings": hs, "progress": PROG, "token": bool(os.environ.get("WFM_JWT")), "user": USER["name"],
                     "saved": os.path.exists(TOKEN_FILE), "sync": SYNC, "gamedata": {**GD, "age": gamedata.age_days()},
                     "autolist": r.get("autolist", {}).get("enabled", False), "log_path": LOGFILE, "settings": get_settings(),
-                    "value": sum(h["value"] or 0 for h in hs if not h["protected"]),
+                    "value": sum(h["value"] or 0 for h in hs if not h["protected"] and not h["nfs"]),
                     "inventory_time": os.path.getmtime(inventory.INV)})
             if u.path == "/api/flips": return self._send(200, {**FLIP, "share": FLIP_SHARE, "limit": int(rules().get("autolist", {}).get("order_limit", 100)), "enabled": rules().get("autolist", {}).get("enabled", False), "token": bool(os.environ.get("WFM_JWT"))})
+            if u.path == "/api/factions": return self._send(200, FACTION)
+            if u.path == "/api/autolist/filters": return self._send(200, filters_view())
             if u.path == "/api/fissure":
                 return self._send(200, {**{k: v for k, v in fissure.STATE.items()}, "history": fissure.history(40), "overlay": get_settings().get("fissure_overlay", True)})
             if u.path == "/api/orders": return self._send(200, my_orders_view())
@@ -1023,6 +1137,20 @@ class H(BaseHTTPRequestHandler):
                 s = get_settings(); f = set(s.get("favorites", [])); k = b["key"]
                 f.symmetric_difference_update({k}); s["favorites"] = sorted(f); set_settings(s)
                 return self._send(200, {"fav": k in f})
+            if self.path == "/api/notforsale":
+                st = get_settings(); f = set(st.get("not_for_sale", [])); k = b["key"]
+                if "on" in b: (f.add if b["on"] else f.discard)(k)
+                else: f.symmetric_difference_update({k})
+                st["not_for_sale"] = sorted(f); set_settings(st)
+                return self._send(200, {"nfs": k in f})
+            if self.path == "/api/autolist/filters":
+                st = get_settings()
+                if b.get("reset"): st.pop("filters", None)
+                else:
+                    try: st["filters"] = clean_filters(b.get("values", {}))
+                    except ValueError as e: return self._send(400, {"error": str(e)})
+                set_settings(st); LOG.info("Autolist filters %s", "reset to rules.toml" if b.get("reset") else "saved: " + json.dumps(st["filters"]))
+                return self._send(200, filters_view())
             if self.path == "/api/checklist/toggle": notes.toggle(b["id"]); return self._send(200, {"ok": True})
             if self.path == "/api/checklist/add": notes.add(b.get("text"), b.get("period")); return self._send(200, {"ok": True})
             if self.path == "/api/checklist/delete": notes.remove(b["id"]); return self._send(200, {"ok": True})
@@ -1040,6 +1168,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"started": True})
             if self.path == "/api/flips/run":
                 threading.Thread(target=run_flips, daemon=True).start(); return self._send(200, {"ok": True})
+            if self.path == "/api/factions/run":
+                threading.Thread(target=run_factions, daemon=True).start(); return self._send(200, {"ok": True})
             if self.path == "/api/flips/buy":
                 if not rules().get("autolist", {}).get("enabled", False): return self._send(400, {"error": "autolist.enabled is false in rules.toml"})
                 lim = int(rules().get("autolist", {}).get("order_limit", 100))
