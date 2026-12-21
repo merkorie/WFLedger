@@ -152,7 +152,7 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
     note = (lambda *a: log.info(*a)) if log else (lambda *a: None)
     threading.Thread(target=OCR.warm, daemon=True).start()          # start the reader now so the first fissure isn't slow
     pos = None; mine = {"slug": None, "name": None}; busy = threading.Lock(); kicked = {"t": 0}
-    pending = {"t": 0}                                 # "initialized" seen, but not yet confirmed as a real reward screen
+    conf = {"ok": False}                               # the log has confirmed rewards are being handed out (its lines can lag by many seconds: EE.log is written in 4 KB blocks)
     squad = {"ids": set(), "all": False}              # players seen in the log, so we know how many cards to expect
 
     def cycle(rid):
@@ -163,13 +163,16 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
             def gone(): return STATE["id"] != rid or STATE["state"] == "closed" or time.time() - start > 45
             def update(rs):
                 if gone(): return
+                for r in rs: r["mine"] = bool(mine["slug"]) and r["slug"] == mine["slug"]      # our own item is only known once the log catches up
                 STATE.update(state="ready", items=list(rs), best=pick_best(rs), t=time.time())
             if mine["slug"]: threading.Thread(target=lambda s=mine["slug"]: price_of(s, price_fn), daemon=True).start()     # our own card's price, while the screen is still drawing
             while not gone():
                 r = run_ocr(ocr_image); found = match(r["lines"], cands)
                 exp = len(squad["ids"]) if squad["all"] else 0                  # cards on screen = players in the squad, once the log says everyone's rewards are in
                 if exp and len(found) > exp: found = one_row(found, exp)
-                if not r["front"] and not found:
+                elif found and not conf["ok"]:                                  # not confirmed yet: only trust names laid out as one row of 2+ cards (not an inventory grid or relic picker)
+                    found = found if len(found) >= 2 and len(one_row(found, len(found))) == len(found) else []
+                if not r["front"] and not found and conf["ok"]:
                     STATE.update(state="reading", msg="Warframe isn't in front. Switch back to it and the rewards will be read.", t=STATE["t"])
                 elif found:
                     STATE["msg"] = ""
@@ -180,7 +183,12 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
                 else: STATE["msg"] = ""
                 time.sleep(0.03)
             [t.join(max(0.1, 25 - (time.time() - start))) for t in ths]       # prices are already on screen as they arrive; wait here only so the saved history has them
+            while not conf["ok"] and not gone(): time.sleep(0.2)             # let the lagging log lines say which card is ours
             if STATE["id"] != rid: return
+            for r in rows: r["mine"] = bool(mine["slug"]) and r["slug"] == mine["slug"]
+            if not rows and not conf["ok"]:                      # a screen that never turned out to hand out rewards: stay silent
+                if STATE["state"] != "closed": STATE.update(state="idle", items=[], best=None, msg="", t=time.time())
+                return
             if mine["slug"] and not any(r["mine"] for r in rows) and mine["name"]:        # OCR never saw our own card: still show it
                 try: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True, "ducats": None, **price_of(mine["slug"], price_fn)}
                 except Exception: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True}
@@ -195,11 +203,14 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
             STATE.update(state="ready", msg="Reading the screen failed: " + str(e)[:80]); note("Fissure OCR failed: %s", e)
         finally: busy.release()
 
+    def start():
+        kicked["t"] = time.time(); threading.Thread(target=cycle, args=(STATE["id"],), daemon=True).start()
+
     def kick():
-        """Start reading. Only called on log lines that prove rewards are being handed out, never on the screen merely opening."""
-        pending["t"] = 0
-        if time.time() - kicked["t"] > 60:
-            kicked["t"] = time.time(); STATE.update(state="reading", t=time.time()); threading.Thread(target=cycle, args=(STATE["id"],), daemon=True).start()
+        """A log line proved rewards are being handed out: trust whatever the screen shows, and start reading if the screen-open line was missed."""
+        conf["ok"] = True
+        if STATE["state"] == "idle": STATE.update(state="reading", t=time.time())
+        if time.time() - kicked["t"] > 60: start()
 
     while True:
         try:
@@ -211,8 +222,10 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
                 with open(logfile, "rb") as f:
                     f.seek(pos); chunk = f.read(size - pos); pos = size
                 for line in chunk.decode("utf-8", "replace").splitlines():
-                    if "Created /Lotus/Interface/ProjectionRewardChoice.swf" in line and STATE["state"] != "reading":
-                        STATE.update(state="idle", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None); squad.update(ids=set(), all=False)
+                    if "Created /Lotus/Interface/ProjectionRewardChoice.swf" in line and time.time() - kicked["t"] > 60:
+                        # This line arrives on time (the screen's loading output flushes it), the rewards lines can lag. So start reading the screen now.
+                        STATE.update(state="idle", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None); squad.update(ids=set(), all=False); conf["ok"] = False
+                        start()
                     elif "VoidProjections: Client got reward info from " in line or "VoidProjections: Still waiting on response from " in line:
                         squad["ids"].add(line.rsplit(" ", 1)[1].strip())
                     elif "VoidProjections: Client has reward info for all players now" in line: squad["all"] = True; kick()
@@ -223,11 +236,8 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
                         if it and it.get("slug"): threading.Thread(target=lambda s=it["slug"]: price_of(s, price_fn), daemon=True).start()
                         kick()
                     elif "ProjectionRewardChoice.lua: Got rewards" in line: kick()
-                    elif "ProjectionRewardChoice.lua: Relic rewards initialized" in line: pending["t"] = time.time()
                     elif "Relic reward screen shut down" in line or "CloseVoidProjectionRewardScreen" in line:
-                        kicked["t"] = 0; pending["t"] = 0; STATE.update(state="closed", t=time.time())
-            # Some reward screens (e.g. Void Cascade) only log "initialized". Screens that are opened and then force-closed (no rewards) close within ~5s, so wait past that.
-            if pending["t"] and time.time() - pending["t"] > 6: kick()
+                        kicked["t"] = 0; STATE.update(state="closed", t=time.time())
         except Exception as e:
             note("Fissure watcher error: %s", e); time.sleep(3)
         time.sleep(poll)
