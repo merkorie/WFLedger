@@ -8,7 +8,7 @@ so Value / (2^30-1) is how high in the range the roll sits (0% = worst possible,
 computed (they also depend on weapon disposition), which is why quality is shown instead."""
 import json, os, subprocess, time
 
-import wfm
+import wfm, riven_wants
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 META_FILE = os.path.join(HERE, "data", "riven_meta.json")
@@ -91,6 +91,8 @@ def grade_listing(a, wtype):
     qs = [t["q"] for t in out if not t["neg"] and t["q"] is not None]
     a["grade"] = {"quality": round(sum(qs) / len(qs)) if qs else None, "letter": letter(sum(qs) / len(qs)) if qs else None, "rank_used": rank}
     a["stats"] = out
+    pos = [t["slug"] for t in out if not t["neg"]]; neg = next((t["slug"] for t in out if t["neg"]), None)
+    a["want"] = riven_wants.judge(a.get("weapon"), pos, neg, wtype) if a.get("weapon") else None
     return a
 
 def meta():
@@ -136,7 +138,8 @@ def my_rivens(inv_upgrades, m):
             st_["shown"] = show(st_["slug"], mag, st_["neg"]) if mag is not None else None
             st_["range"] = [round(rg[0], 1), round(rg[1], 1)] if rg else None
             st_["letter"] = letter(st_["q"]) if not st_["neg"] else None
-        out.append({"id": oid, "unrevealed": False, "weapon": w["name"] if w else _prettify(fp.get("compat", "")), "weapon_slug": w["slug"] if w else None,
+        want = riven_wants.judge(w["slug"], [s["slug"] for s in pos], neg[0]["slug"] if neg else None, wt) if w else None
+        out.append({"id": oid, "unrevealed": False, "want": want, "weapon": w["name"] if w else _prettify(fp.get("compat", "")), "weapon_slug": w["slug"] if w else None,
                     "disp": w["disp"] if w else None, "pos": pos, "neg": neg, "rank": fp.get("lvl", 0), "rerolls": fp.get("rerolls", 0),
                     "polarity": POL.get(fp.get("pol"), (fp.get("pol") or "").replace("AP_", "").lower()),
                     "quality": round(sum(s["q"] for s in pos) / len(pos)) if pos else None,

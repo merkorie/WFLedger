@@ -1094,7 +1094,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/rivens/grade":
                 wt = next((w["type"] for w in riv_meta()["weapons"] if w["slug"] == q["weapon"]), None)
                 st = [{"slug": x.split(":")[0], "value": float(x.split(":")[1]), "neg": x.split(":")[2] == "1"} for x in (q.get("s") or "").split(",") if x.count(":") == 2]
-                return self._send(200, riven.grade_listing({"stats": st, "rank": int(q.get("rank") or 8)}, wt))
+                return self._send(200, riven.grade_listing({"stats": st, "rank": int(q.get("rank") or 8), "weapon": q["weapon"]}, wt))
             if u.path == "/api/snipe": return self._send(200, SNIPE)
             if u.path == "/api/log": return self._send(200, read_log())
             if u.path == "/api/ping": PING["last"] = time.time(); return self._send(200, {"ok": True})
