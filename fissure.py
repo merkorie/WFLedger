@@ -152,6 +152,8 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
     note = (lambda *a: log.info(*a)) if log else (lambda *a: None)
     threading.Thread(target=OCR.warm, daemon=True).start()          # start the reader now so the first fissure isn't slow
     pos = None; mine = {"slug": None, "name": None}; busy = threading.Lock(); kicked = {"t": 0}
+    clock = {"base": float("inf")}                    # smallest (wall clock - game clock) seen = the offset when the log was flushed with no lag; anything above it is lag
+    lag = {}
     conf = {"ok": False}                               # the log has confirmed rewards are being handed out (its lines can lag by many seconds: EE.log is written in 4 KB blocks)
     squad = {"ids": set(), "all": False}              # players seen in the log, so we know how many cards to expect
 
@@ -217,15 +219,21 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
             if not os.path.exists(logfile): time.sleep(5); continue
             size = os.path.getsize(logfile)
             if pos is None: pos = size                         # start at the end: only new events count
-            if size < pos: pos = 0                             # the game restarted and rewrote the log
+            if size < pos: pos = 0; clock["base"] = float("inf")   # the game restarted and rewrote the log
             if size > pos:
                 with open(logfile, "rb") as f:
                     f.seek(pos); chunk = f.read(size - pos); pos = size
-                for line in chunk.decode("utf-8", "replace").splitlines():
+                text = chunk.decode("utf-8", "replace").splitlines(); wall = time.time()
+                for l in reversed(text):
+                    m = re.match(r"(\d+\.\d+) ", l)
+                    if m: clock["base"] = min(clock["base"], wall - float(m.group(1))); break
+                for line in text:
+                    m = re.match(r"(\d+\.\d+) ", line); late = (wall - float(m.group(1)) - clock["base"]) if m else 0
                     if "Created /Lotus/Interface/ProjectionRewardChoice.swf" in line and time.time() - kicked["t"] > 60:
                         # This line arrives on time (the screen's loading output flushes it), the rewards lines can lag. So start reading the screen now.
                         STATE.update(state="idle", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None); squad.update(ids=set(), all=False); conf["ok"] = False
-                        start()
+                        lag.clear(); lag["open"] = late; start()
+                        note("Fissure: screen-open line reached the log %.1fs after the game wrote it", late)
                     elif "VoidProjections: Client got reward info from " in line or "VoidProjections: Still waiting on response from " in line:
                         squad["ids"].add(line.rsplit(" ", 1)[1].strip())
                     elif "VoidProjections: Client has reward info for all players now" in line: squad["all"] = True; kick()
@@ -235,7 +243,9 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
                         mine.update(slug=it["slug"] if it else None, name=it["i18n"]["en"]["name"] if it else None); STATE["mine"] = mine["name"]
                         if it and it.get("slug"): threading.Thread(target=lambda s=it["slug"]: price_of(s, price_fn), daemon=True).start()
                         kick()
-                    elif "ProjectionRewardChoice.lua: Got rewards" in line: kick()
+                    elif "ProjectionRewardChoice.lua: Got rewards" in line:
+                        if "rewards" not in lag: lag["rewards"] = late; note("Fissure: 'Got rewards' line reached the log %.1fs after the game wrote it", late)
+                        kick()
                     elif "Relic reward screen shut down" in line or "CloseVoidProjectionRewardScreen" in line:
                         kicked["t"] = 0; STATE.update(state="closed", t=time.time())
         except Exception as e:
