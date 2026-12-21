@@ -349,12 +349,15 @@ def run_gamedata():
     finally: GD["running"] = False
 
 SYNC = {"running": False, "msg": None, "ok": None, "time": None}
-def run_inventory_sync():
+def run_inventory_sync(full=True):
     if SYNC["running"]: return
     SYNC["running"] = True
     try:
-        r = invsync.sync(); SYNC.update(ok=r["ok"], msg=r["message"], time=time.time() if r["ok"] else SYNC["time"])
-        (LOG.info if r["ok"] else LOG.warning)("Inventory sync: %s", r["message"])
+        r = invsync.sync(full)
+        if r.get("waiting"): return                     # automatic check, no session to pick up yet: say nothing, change nothing
+        changed = (SYNC["ok"], SYNC["msg"]) != (r["ok"], r["message"])
+        SYNC.update(ok=r["ok"], msg=r["message"], time=time.time() if r["ok"] else SYNC["time"])
+        if changed: (LOG.info if r["ok"] else LOG.warning)("Inventory sync: %s", r["message"])      # one line per change, not one per 5-minute check
         if r["ok"]:
             inventory.INV = invsync.OUT
             features.record(wfm.items_cached())
@@ -365,10 +368,27 @@ def run_inventory_sync():
         SYNC["running"] = False
 
 def auto_inv_loop():
+    """With a session already picked up: refresh every 5 min (a plain request, no memory scan).
+    Without one: scan memory only right after the game's own inventory call shows in EE.log (the session string is freshest then), or every 15 min as a fallback."""
+    import fissure
+    pos = None; next_t = time.time() + 300; last_full = time.time()
     while True:
-        time.sleep(300)
+        time.sleep(2)
         try:
-            if get_settings().get("auto_inv") and invsync.warframe_pid(): run_inventory_sync()
+            hit = False
+            if os.path.exists(fissure.LOGS):
+                size = os.path.getsize(fissure.LOGS)
+                if pos is None or size < pos: pos = size
+                if size > pos:
+                    with open(fissure.LOGS, "rb") as f: f.seek(pos); hit = b"inventory.php" in f.read(size - pos)
+                    pos = size
+            if not (get_settings().get("auto_inv") and invsync.warframe_pid()): continue
+            now = time.time(); have = bool(invsync._tok["auth"])
+            if have: due = now >= next_t
+            else: due = (hit and now - last_full > 20) or now - last_full > 900
+            if due:
+                run_inventory_sync(full=not have); next_t = now + 300
+                if not have: last_full = now
         except Exception: LOG.exception("Automatic inventory sync failed")
 
 WS = {"t": 0, "d": None}
