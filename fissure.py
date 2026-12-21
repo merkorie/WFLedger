@@ -26,12 +26,12 @@ class _Ocr:
     def warm(self):
         with self.lock:
             if not self.p or self.p.poll() is not None: self._start()
-    def read(self, image=None, timeout=20):
+    def read(self, image=None, timeout=20, band=None):
         with self.lock:
             if not self.p or self.p.poll() is not None: self._start()
             try:
                 while not self.q.empty(): self.q.get_nowait()
-                self.p.stdin.write((image or "") + "\n"); self.p.stdin.flush()
+                self.p.stdin.write((image or "") + ("|" + ",".join(str(int(v)) for v in band) if band else "") + "\n"); self.p.stdin.flush()
                 line = self.q.get(timeout=timeout)
             except Exception:
                 try: self.p.kill()
@@ -42,10 +42,18 @@ class _Ocr:
 OCR = _Ocr()
 EMPTY = {"lines": [], "width": 0, "height": 0, "origin_x": 0, "origin_y": 0, "front": True}
 
-def run_ocr(image=None):
-    try: r = OCR.read(image)
+OVERLAY = {"rect": None}        # (left, top, right, bottom) of our own overlay in screen pixels, set by overlay.py
+
+def run_ocr(image=None, band=None):
+    """band=(y0, y1, scale[, x0, x1]): read only that strip of the window, zoomed (positions come back in whole-window pixels)."""
+    try: r = OCR.read(image, band=band)
     except Exception: r = {}
-    return {**EMPTY, **r}
+    r = {**EMPTY, **r}
+    box = OVERLAY["rect"]
+    if box:                         # never read our own overlay's text back as if it were a reward card
+        ox, oy = r["origin_x"], r["origin_y"]
+        r["lines"] = [l for l in r["lines"] if not (box[0] <= ox + l["x"] + l["w"] / 2 <= box[2] and box[1] <= oy + l["y"] + l["h"] / 2 <= box[3])]
+    return r
 
 def candidates(items):
     """Names that can appear on a reward card: Prime parts, Forma, Kuva."""
@@ -75,8 +83,43 @@ def match(lines, cands, cutoff=0.88):
     for sc, idx, name in sorted(scored, key=lambda s: -s[0]):
         if any(i in used for i in idx): continue
         used.update(idx); a = L[idx[0]]
-        found.append({"item": cands[name], "x": a["x"], "y": a["y"]})
+        found.append({"item": cands[name], "x": a["x"], "y": a["y"], "lines": [L[i] for i in idx]})
     return sorted(found, key=lambda f: f["x"])
+
+def scrap_groups(lines, found):
+    """Name-row text that isn't part of a matched card, grouped by column: [[line, ...], ...], and the row's y."""
+    if not found: return [], 0
+    used = {id(l) for f in found for l in f["lines"]}; ys = sorted(f["y"] for f in found); y0 = ys[len(ys) // 2]
+    left = sorted((l for l in lines if id(l) not in used and y0 - 70 < l["y"] < y0 + 90 and all(abs(l["x"] - f["x"]) > 120 for f in found)), key=lambda l: l["x"])
+    groups = []
+    for l in left:
+        if groups and l["x"] - groups[-1][-1]["x"] < 220: groups[-1].append(l)
+        else: groups.append([l])
+    return groups, y0
+
+def zoom_scraps(lines, found, ocr_image=None):
+    """Zoom in on each column that has scraps of text but no matched card, and return the extra lines read there."""
+    groups, y0 = scrap_groups(lines, found); extra = []
+    for g in groups[:3]:
+        r = run_ocr(ocr_image, band=(y0 - 60, y0 + 100, 3, min(l["x"] for l in g) - 160, max(l["x"] + l["w"] for l in g) + 160)); extra += r["lines"]
+    return extra
+
+def fragments(lines, cands, found):
+    """A card whose name sits over bright artwork may only read as scraps ('Gyre', 'assis', 'Blueprint'). Score each item name by how many scraps it
+    contains; take one only if it has a rare word matching exactly, at least 2 scraps fit, and it beats every other name. Otherwise leave the card out."""
+    groups, y0 = scrap_groups(lines, found)
+    words = {n: set(n.split()) for n in cands}; df = {}
+    for ws in words.values():
+        for w in ws: df[w] = df.get(w, 0) + 1
+    out = []
+    for g in groups:
+        toks = {t for l in g for t in norm(l["text"]).split() if len(t) >= 3}
+        if len(toks) < 2: continue
+        def fits(t, ws): return t in ws or (len(t) >= 4 and any(w.endswith(t) for w in ws))
+        scored = sorted(((sum(fits(t, ws) for t in toks), n) for n, ws in words.items() if any(t in ws and df.get(t, 99) <= 10 for t in toks)), reverse=True)
+        if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+            out.append({"item": cands[scored[0][1]], "x": min(l["x"] for l in g), "y": y0, "lines": g})
+    return out
 
 def read_screen(items, image=None):
     r = run_ocr(image)
@@ -171,6 +214,9 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
             while not gone():
                 r = run_ocr(ocr_image); found = match(r["lines"], cands)
                 exp = len(squad["ids"]) if squad["all"] else 0                  # cards on screen = players in the squad, once the log says everyone's rewards are in
+                if found and (not exp or len(found) < exp):                     # a card may be unreadable at 1x (name over artwork): look at the name row zoomed and try the scraps
+                    more = zoom_scraps(r["lines"], found, ocr_image)
+                    found = sorted(found + fragments(r["lines"] + more, cands, found), key=lambda f: f["x"])
                 if exp and len(found) > exp: found = one_row(found, exp)
                 elif found and not conf["ok"]:                                  # not confirmed yet: only trust names laid out as one row of 2+ cards (not an inventory grid or relic picker)
                     found = found if len(found) >= 2 and len(one_row(found, len(found))) == len(found) else []

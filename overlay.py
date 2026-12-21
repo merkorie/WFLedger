@@ -22,11 +22,16 @@ def run(state, enabled=lambda: True, show_for=28):
         u = ctypes.windll.user32; root.update_idletasks()
         h = u.GetParent(root.winfo_id()) or root.winfo_id()
         ex = u.GetWindowLongW(h, -20); u.SetWindowLongW(h, -20, ex | 0x80000 | 0x20 | 0x80 | 0x8000000)   # layered, transparent to clicks, tool window, no-activate
+        u.SetWindowDisplayAffinity(h, 0x11)          # leave this window out of screen captures, so the reward reader never reads our own text back (Windows 10 2004+)
 
     def place():
         root.update_idletasks(); w, hgt = root.winfo_reqwidth(), root.winfo_reqheight()
         r = _warframe_rect() or (0, 0, root.winfo_screenwidth(), root.winfo_screenheight())
-        root.geometry(f"+{r[0] + (r[2] - r[0] - w) // 2}+{r[1] + int((r[3] - r[1]) * 0.07)}")
+        x, y = r[0] + (r[2] - r[0] - w) // 2, r[1] + int((r[3] - r[1]) * 0.07)
+        root.geometry(f"+{x}+{y}")
+        try:
+            import fissure; fissure.OVERLAY["rect"] = (x - 8, y - 8, x + w + 8, y + hgt + 8)       # the reader also skips any text inside this box, for Windows versions without the capture exclusion
+        except Exception: pass
 
     def draw(s):
         sig = (s["state"], s["t"], len(s["items"]), s["msg"])
@@ -55,7 +60,11 @@ def run(state, enabled=lambda: True, show_for=28):
             if want:
                 draw(s)
                 if not shown["visible"]: root.deiconify(); clickthrough(); place(); shown["visible"] = True
-            elif shown["visible"]: root.withdraw(); shown["visible"] = False; shown["sig"] = None
+            elif shown["visible"]:
+                root.withdraw(); shown["visible"] = False; shown["sig"] = None
+                try:
+                    import fissure; fissure.OVERLAY["rect"] = None
+                except Exception: pass
         except Exception: pass
         root.after(120, tick)
     tick(); root.mainloop()
