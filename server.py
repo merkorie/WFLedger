@@ -1016,7 +1016,7 @@ def autolist_loop():
 import fissure, statistics
 
 def fissure_price(slug):
-    t = api("GET", f"/orders/item/{slug}/top")["data"]["sell"]
+    t = wfm.call("GET", f"/orders/item/{slug}/top")["data"]["sell"]      # not api(): that queues behind the global lock, so lookups ran one at a time
     live = [o["platinum"] for o in t if o["user"]["status"] in ("ingame", "online")][:3] or [o["platinum"] for o in t][:3]
     it = next((i for i in wfm.items_cached() if i["slug"] == slug), {})
     return {"plat": int(statistics.median(live)) if live else None, "ducats": it.get("ducats")}

@@ -91,20 +91,52 @@ def pick_best(rows):
     if not priced: return None
     return max(range(len(rows)), key=lambda i: rows[i].get("plat") if rows[i].get("plat") is not None else -1)
 
+_CACHE = {}; _INFLIGHT = {}; _CL = threading.Lock()
+
+def price_of(slug, price_fn, ttl=600):
+    """Price for a slug, remembered for ttl seconds, and asked for only once even if several callers want it at the same moment."""
+    with _CL:
+        c = _CACHE.get(slug)
+        if c and time.time() - c[0] < ttl: return c[1]
+        ev = _INFLIGHT.get(slug); owner = ev is None
+        if owner: ev = _INFLIGHT[slug] = threading.Event()
+    if not owner:
+        ev.wait(25); c = _CACHE.get(slug)
+        if c: return c[1]
+        raise RuntimeError("price lookup failed")
+    try:
+        val = price_fn(slug)
+        with _CL: _CACHE[slug] = (time.time(), val)
+        return val
+    finally:
+        with _CL: _INFLIGHT.pop(slug, None)
+        ev.set()
+
+def one_row(found, n):
+    """OCR sometimes also matches names elsewhere on screen. The reward cards sit in one row, so keep the n names that share a height."""
+    best = max(found, key=lambda f: sum(abs(g["y"] - f["y"]) < 80 for g in found))
+    row = [g for g in found if abs(g["y"] - best["y"]) < 80]
+    return sorted(row, key=lambda g: g["x"])[:n]
+
 def build_rows(found, price_fn, mine_slug=None, on_update=None):
-    """Rows appear at once with names; prices fill in as each lookup returns (price_fn(slug) -> {"plat", "ducats"})."""
+    """Rows appear at once with names (and cached prices); the rest are looked up in parallel and fill in as they return, without blocking.
+    Returns (rows, threads)."""
     rows = [{"name": f["item"]["i18n"]["en"]["name"], "slug": f["item"]["slug"], "x": f["x"], "mine": f["item"]["slug"] == mine_slug,
              "ducats": f["item"].get("ducats"), "plat": None, "loading": bool(f["item"]["slug"])} for f in found]
-    if on_update: on_update(rows)
     def one(r):
         if not r["slug"]: r["note"] = "not tradable"; r["loading"] = False; return
-        try: r.update(price_fn(r["slug"]))
+        try: r.update(price_of(r["slug"], price_fn))
         except Exception as e: r["err"] = str(e)[:60]
         r["loading"] = False
         if on_update: on_update(rows)
-    ths = [threading.Thread(target=one, args=(r,)) for r in rows]
-    [t.start() for t in ths]; [t.join(25) for t in ths]
-    return rows
+    for r in rows:                                          # cached prices fill in before the first draw
+        c = _CACHE.get(r["slug"]) if r["slug"] else None
+        if c and time.time() - c[0] < 600: r.update(c[1]); r["loading"] = False
+        elif not r["slug"]: r["note"] = "not tradable"; r["loading"] = False
+    if on_update: on_update(rows)
+    ths = [threading.Thread(target=one, args=(r,), daemon=True) for r in rows if r["loading"]]
+    [t.start() for t in ths]
+    return rows, ths
 
 def save(entry):
     os.makedirs(os.path.dirname(HIST), exist_ok=True)
@@ -115,38 +147,42 @@ def history(n=50):
     except OSError: rows = []
     return rows[-n:][::-1]
 
-def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.4):
+def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.1):
     """Tail EE.log forever; on each fissure reward screen, read it and fill STATE."""
     note = (lambda *a: log.info(*a)) if log else (lambda *a: None)
     threading.Thread(target=OCR.warm, daemon=True).start()          # start the reader now so the first fissure isn't slow
     pos = None; mine = {"slug": None, "name": None}; busy = threading.Lock(); kicked = {"t": 0}
+    pending = {"t": 0}                                 # "initialized" seen, but not yet confirmed as a real reward screen
+    squad = {"ids": set(), "all": False}              # players seen in the log, so we know how many cards to expect
 
     def cycle(rid):
         """Read the reward screen again and again until the cards are found or the screen closes, so alt-tabbing away and back still works."""
         if not busy.acquire(blocking=False): return
         try:
-            items = items_fn(); start = time.time(); best_n = 0; same = 0; shown_n = 0; rows = []
+            items = items_fn(); cands = candidates(items); start = time.time(); same = 0; shown_n = 0; rows = []; ths = []
             def gone(): return STATE["id"] != rid or STATE["state"] == "closed" or time.time() - start > 45
             def update(rs):
                 if gone(): return
                 STATE.update(state="ready", items=list(rs), best=pick_best(rs), t=time.time())
-            time.sleep(0.25)
+            if mine["slug"]: threading.Thread(target=lambda s=mine["slug"]: price_of(s, price_fn), daemon=True).start()     # our own card's price, while the screen is still drawing
             while not gone():
-                r = run_ocr(ocr_image); found = match(r["lines"], candidates(items))
+                r = run_ocr(ocr_image); found = match(r["lines"], cands)
+                exp = len(squad["ids"]) if squad["all"] else 0                  # cards on screen = players in the squad, once the log says everyone's rewards are in
+                if exp and len(found) > exp: found = one_row(found, exp)
                 if not r["front"] and not found:
                     STATE.update(state="reading", msg="Warframe isn't in front. Switch back to it and the rewards will be read.", t=STATE["t"])
-                elif len(found) >= max(2, best_n) or (found and len(found) > shown_n):
+                elif found:
                     STATE["msg"] = ""
-                    if len(found) != shown_n:
-                        shown_n = len(found); rows = build_rows(found, price_fn, mine["slug"], update); best_n = max(best_n, len(found))
-                        same = 0
+                    if len(found) > shown_n:
+                        shown_n = len(found); rows, ths = build_rows(found, price_fn, mine["slug"], update); same = 0
                     else: same += 1
-                    if len(found) >= 4 or same >= 3 or (ocr_image and len(found) >= 2): break      # all cards found, or nothing new for a few reads
+                    if (exp and len(found) >= exp) or len(found) >= 4 or same >= 3 or (ocr_image and len(found) >= 2): break      # all cards found, or nothing new for a few reads
                 else: STATE["msg"] = ""
-                time.sleep(0.15)
+                time.sleep(0.03)
+            [t.join(max(0.1, 25 - (time.time() - start))) for t in ths]       # prices are already on screen as they arrive; wait here only so the saved history has them
             if STATE["id"] != rid: return
             if mine["slug"] and not any(r["mine"] for r in rows) and mine["name"]:        # OCR never saw our own card: still show it
-                try: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True, "ducats": None, **price_fn(mine["slug"])}
+                try: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True, "ducats": None, **price_of(mine["slug"], price_fn)}
                 except Exception: extra = {"name": mine["name"], "slug": mine["slug"], "x": 0, "mine": True}
                 rows.insert(0, extra)
             if not rows: STATE.update(state="ready", items=[], best=None, t=time.time(), msg="Couldn't read the reward screen. Make sure Warframe is in Borderless or Windowed Fullscreen.")
@@ -159,6 +195,12 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.4):
             STATE.update(state="ready", msg="Reading the screen failed: " + str(e)[:80]); note("Fissure OCR failed: %s", e)
         finally: busy.release()
 
+    def kick():
+        """Start reading. Only called on log lines that prove rewards are being handed out, never on the screen merely opening."""
+        pending["t"] = 0
+        if time.time() - kicked["t"] > 60:
+            kicked["t"] = time.time(); STATE.update(state="reading", t=time.time()); threading.Thread(target=cycle, args=(STATE["id"],), daemon=True).start()
+
     while True:
         try:
             if not os.path.exists(logfile): time.sleep(5); continue
@@ -170,17 +212,22 @@ def watch(items_fn, price_fn, log=None, logfile=LOGS, ocr_image=None, poll=0.4):
                     f.seek(pos); chunk = f.read(size - pos); pos = size
                 for line in chunk.decode("utf-8", "replace").splitlines():
                     if "Created /Lotus/Interface/ProjectionRewardChoice.swf" in line and STATE["state"] != "reading":
-                        STATE.update(state="reading", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None)
+                        STATE.update(state="idle", items=[], best=None, mine=None, msg="", t=time.time(), id=STATE["id"] + 1); mine.update(slug=None, name=None); squad.update(ids=set(), all=False)
+                    elif "VoidProjections: Client got reward info from " in line or "VoidProjections: Still waiting on response from " in line:
+                        squad["ids"].add(line.rsplit(" ", 1)[1].strip())
+                    elif "VoidProjections: Client has reward info for all players now" in line: squad["all"] = True; kick()
                     elif "local player gets reward" in line:
                         path = line.split("local player gets reward", 1)[1].strip()
                         it = mine_item(path, items_fn()) if path != "NULL" else None
                         mine.update(slug=it["slug"] if it else None, name=it["i18n"]["en"]["name"] if it else None); STATE["mine"] = mine["name"]
-                    elif "ProjectionRewardChoice.lua: Got rewards" in line or "ProjectionRewardChoice.lua: Relic rewards initialized" in line:
-                        # Some reward screens (e.g. Void Cascade) only log "initialized", never "Got rewards", so either line starts the reader (once per screen)
-                        if time.time() - kicked["t"] > 60:
-                            kicked["t"] = time.time(); STATE.update(state="reading", t=time.time()); threading.Thread(target=cycle, args=(STATE["id"],), daemon=True).start()
+                        if it and it.get("slug"): threading.Thread(target=lambda s=it["slug"]: price_of(s, price_fn), daemon=True).start()
+                        kick()
+                    elif "ProjectionRewardChoice.lua: Got rewards" in line: kick()
+                    elif "ProjectionRewardChoice.lua: Relic rewards initialized" in line: pending["t"] = time.time()
                     elif "Relic reward screen shut down" in line or "CloseVoidProjectionRewardScreen" in line:
-                        kicked["t"] = 0; STATE.update(state="closed", t=time.time())
+                        kicked["t"] = 0; pending["t"] = 0; STATE.update(state="closed", t=time.time())
+            # Some reward screens (e.g. Void Cascade) only log "initialized". Screens that are opened and then force-closed (no rewards) close within ~5s, so wait past that.
+            if pending["t"] and time.time() - pending["t"] > 6: kick()
         except Exception as e:
             note("Fissure watcher error: %s", e); time.sleep(3)
         time.sleep(poll)

@@ -57,5 +57,5 @@ def run(state, enabled=lambda: True, show_for=28):
                 if not shown["visible"]: root.deiconify(); clickthrough(); place(); shown["visible"] = True
             elif shown["visible"]: root.withdraw(); shown["visible"] = False; shown["sig"] = None
         except Exception: pass
-        root.after(300, tick)
+        root.after(120, tick)
     tick(); root.mainloop()
