@@ -16,6 +16,7 @@ min_price = 25
 unbuilt_prime_parts = true
 
 [autolist]
+pace = 1             # selling pace slider: 1 = most buyers (undercut the cheapest) ... 5 = most plat per sale (+35%). Also set on the Autolist filters tab
 enabled = true
 round_size = 25      # changes per round when applying
 round_pause = 8      # seconds to wait between rounds

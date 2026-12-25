@@ -39,6 +39,7 @@ FILTER_FIELDS = [   # (path, kind, min, max, label)
     ("autolist.min_price.primes", "int", 0, 100000, "Minimum price: prime parts"), ("autolist.min_price.relics", "int", 0, 100000, "Minimum price: relics"),
     ("autolist.min_price.mods", "int", 0, 100000, "Minimum price: mods"), ("autolist.min_price.arcanes", "int", 0, 100000, "Minimum price: arcanes"),
     ("autolist.skip_syndicate_mods", "bool", 0, 0, "Skip syndicate mods"), ("autolist.list_relics", "bool", 0, 0, "List relics"),
+    ("autolist.pace", "int", 1, 5, "Selling pace"),
     ("autolist.order_limit", "int", 1, 10000, "Listing limit"), ("autolist.round_size", "int", 5, 500, "Changes per round"),
     ("autolist.round_pause", "int", 0, 600, "Seconds between rounds"), ("protect.unbuilt_prime_parts", "bool", 0, 0, "Protect unbuilt primes"),
 ]
@@ -203,6 +204,13 @@ def per_day(slug, rank, subtype):
         if (r["rank"] or 0) == (rank or 0) and r["subtype"] == subtype: return r["per_day"]
     return 0.0
 
+def avg_sold(slug, rank, subtype):
+    """Average price this exact rank / refinement sold for over the last 14 days (None if unknown)."""
+    d = DEMAND.get(slug)
+    for r in (d or {}).get("rows", []):
+        if (r["rank"] or 0) == (rank or 0) and r["subtype"] == subtype: return r.get("price")
+    return None
+
 def slot_value(price, qty, pd):
     """What a listing is worth in a week: price x the units likely to sell (market volume caps it). Unknown demand counts as a modest 3 units."""
     units = min(qty, pd * 7) if pd is not None else min(qty, 3)
@@ -215,7 +223,7 @@ def price_worker():
             t = api("GET", f"/orders/item/{k[0]}/top" + _q(k[1], k[2]))["data"]
             PRICES[k] = {"sell": t["sell"][0]["platinum"] if t["sell"] else None,
                          "buy": max((o["platinum"] for o in t["buy"]), default=None),
-                         "n_sell": len(t["sell"]), "ts": time.time()}
+                         "sells": [o["platinum"] for o in t["sell"]], "n_sell": len(t["sell"]), "ts": time.time()}
         except Exception as e:
             PRICES[k] = {"err": str(e)[:80], "ts": time.time()}; LOG.warning("Price lookup failed for %s: %s", k[0], str(e)[:100])
         demand_fetch(k[0])
@@ -247,6 +255,7 @@ def holdings():
         sugg = None
         if p.get("sell") is not None:
             sugg = max(p["sell"] - d["undercut"], d["min_price"])
+            if p.get("sells"): sugg = wfm.pace_price(p["sells"], d, r.get("autolist", {}).get("pace", 1), avg_sold(h["slug"], h["rank"], h["subtype"]))
         out.append({**h, "name": name.get(h["slug"], h["slug"]), "tradable": h["slug"] in name,
                     "protected": h["built"] is False, "nfs": k_nfs, "fav": f'{h["slug"]}|{"null" if h["rank"] is None else h["rank"]}|{"null" if h["subtype"] is None else h["subtype"]}' in favs, "sell_qty": qty, "sell": p.get("sell"),
                     "buy": p.get("buy"), "suggest": sugg, "per_day": per_day(h["slug"], h["rank"], h["subtype"]),
@@ -288,7 +297,7 @@ def hidden_plan(only=None):
     return plan
 
 def api_target(o, r):
-    with LOCK: return wfm.target(o["slug"], {"id": o["id"]}, r, o["rank"], o["subtype"])
+    with LOCK: return wfm.target(o["slug"], {"id": o["id"]}, r, o["rank"], o["subtype"], avg_sold(o["slug"], o["rank"], o["subtype"]))
 
 _TRACKED = {"prime", "relic", "mod", "arcane_enhancement"}
 def tracked_slugs():
@@ -782,6 +791,29 @@ def riv_watch_loop():
         time.sleep(120)
 
 
+def pace_preview():
+    """What each slider level would do to the listings you could make now, from cached prices (nothing is fetched).
+    Buyers are a model, not a measurement: an item's market sales are shared among sellers, and the more sellers are cheaper than
+    you (or tied with you), the smaller your share. Figures are relative to level 1."""
+    r = rules(); d = r["defaults"]; al = r.get("autolist", {}); floor = al.get("min_price", {}); items = []
+    for h in holdings():
+        if h["sell_qty"] <= 0 or h["protected"] or not h["tradable"] or not h["per_day"] or h["cat"] == "relics" and not al.get("list_relics"): continue
+        sells = PRICES.get(key(h["slug"], h["rank"], h["subtype"]), {}).get("sells")
+        if not sells: continue
+        avg = avg_sold(h["slug"], h["rank"], h["subtype"]); prices = {n: wfm.pace_price(sells, d, n, avg) for n in wfm.PACE}
+        if prices[1] >= floor.get(h["cat"], 0): items.append((h, sells, prices))
+    share = lambda p, sells: 1 / (1 + sum(x < p for x in sells) + 0.5 * sum(x == p for x in sells))
+    items.sort(key=lambda t: -slot_value(t[2][1], t[0]["sell_qty"], t[0]["per_day"])); items = items[:int(al.get("order_limit", 100))]
+    sums = {}
+    for n in wfm.PACE:
+        w = [(h["per_day"] * share(p[n], s), p[n]) for h, s, p in items]
+        sums[n] = (sum(x for x, _ in w), sum(x * price for x, price in w))
+    b1, p1 = sums[1]
+    levels = [{"level": n, "buyers": round(100 * b / b1) if b1 else 0, "plat": round(100 * pl / p1) if p1 else 0, "per_sale": round(pl / b, 1) if b else 0} for n, (b, pl) in sums.items()]
+    mid = sorted((t for t in items if 5 <= t[2][1] <= 40), key=lambda t: -t[0]["per_day"])[:5]
+    return {"levels": levels, "items": len(items), "trades_per_day": inventory.load()[0].get("PlayerLevel"),
+            "examples": [{"name": h["name"] + (f' (rank {h["rank"]})' if h["rank"] else ""), "prices": p} for h, s, p in mid]}
+
 def filters_view():
     """Everything the Autolist filters tab shows: effective values, rules.toml values, which ones you changed, and your Not for sale items."""
     base = rules_file(); ov = get_settings().get("filters", {}); eff = rules()
@@ -1082,6 +1114,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/flips": return self._send(200, {**FLIP, "share": FLIP_SHARE, "limit": int(rules().get("autolist", {}).get("order_limit", 100)), "enabled": rules().get("autolist", {}).get("enabled", False), "token": bool(os.environ.get("WFM_JWT"))})
             if u.path == "/api/factions": return self._send(200, FACTION)
             if u.path == "/api/autolist/filters": return self._send(200, filters_view())
+            if u.path == "/api/autolist/pace": return self._send(200, pace_preview())
             if u.path == "/api/fissure":
                 return self._send(200, {**{k: v for k, v in fissure.STATE.items()}, "history": fissure.history(40), "overlay": get_settings().get("fissure_overlay", True)})
             if u.path == "/api/orders": return self._send(200, my_orders_view())

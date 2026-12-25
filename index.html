@@ -325,10 +325,20 @@ async function rAutolist(){clearInterval(alT);const a=await get("/api/autolist")
 const ALF_GROUPS=[["Keep back","Extra copies Autolist holds back from selling in each category. Mods and arcanes you have slotted are already excluded automatically.",["autolist.keep.primes","autolist.keep.relics","autolist.keep.mods","autolist.keep.arcanes"]],
  ["Minimum price","Autolist won't list anything whose suggested price is below this (plat).",["autolist.min_price.primes","autolist.min_price.relics","autolist.min_price.mods","autolist.min_price.arcanes"]],
  ["What to include","",["autolist.skip_syndicate_mods","autolist.list_relics","protect.unbuilt_prime_parts"]],
+ ["Selling pace","Drag towards More trades to sell fast, or towards More plat to ask more on each sale. It saves when you let go; existing listings are repriced on the next Autolist run. At every setting, a single seller far below the rest is ignored.",["autolist.pace"]],
  ["Limits and pacing","",["autolist.order_limit","autolist.round_size","autolist.round_pause"]]];
 const ALF_HELP={"autolist.skip_syndicate_mods":"Leave out mods syndicates sell for standing (Ore Gaze etc.) from Underpriced and Flips","autolist.list_relics":"Relics rarely sell and are worth more cracked. Off removes existing relic listings and never makes new ones","protect.unbuilt_prime_parts":"Never list parts of primes you haven't built (checked against your inventory)","autolist.order_limit":"warframe.market's cap on listings per account","autolist.round_size":"Changes made per round when applying","autolist.round_pause":"Wait between rounds"};
+async function wirePace(){const x=await get("/api/autolist/pace"),sl=$("#pace"),out=$("#pace-fx");if(!sl||!out)return;
+ const names=["Undercut the cheapest by 1","Match the cheapest","Ask 10% above the cheapest","Ask 20% above the cheapest","Ask 35% above the cheapest"];
+ const draw=()=>{const n=+sl.value,l=x.levels[n-1];if(!x.items){out.textContent="No prices cached yet. Press Fetch prices on the Inventory tab, then come back.";return}
+  out.innerHTML=`<p><b>${names[n-1]}</b></p><div class="row" style="gap:28px"><div>Plat per sale<br><b style="font-size:22px">${l.per_sale}p</b></div><div>Buyers<br><b style="font-size:22px">${l.buyers}%</b></div><div>Plat per day<br><b style="font-size:22px">${l.plat}%</b></div></div>
+  ${x.examples.length?`<table><tr><th>Item</th><th class="n">At most trades</th><th class="n">At this setting</th></tr>${x.examples.map(e=>`<tr><td>${esc(e.name)}</td><td class="n">${e.prices[1]}p</td><td class="n">${e.prices[n]}p</td></tr>`).join("")}</table>`:""}
+  <p class="mut">Plat per sale comes from your ${x.items} listable items and current market prices. Buyers and plat per day are rough estimates against the More trades end (100%), not measured. Move right only while you get more messages than your ${x.trades_per_day||"daily"} trades a day can handle.</p>`};
+ sl.oninput=draw;draw()}
 async function rAlf(){const x=await get("/api/autolist/filters"),F=Object.fromEntries(x.fields.map(f=>[f.path,f]));
- const fld=p=>{const f=F[p],lab=f.label.replace(/^[^:]+: /,"");return f.kind==="bool"
+ const fld=p=>{const f=F[p],lab=f.label.replace(/^[^:]+: /,"");return p==="autolist.pace"
+  ?`<div class="pace"><div class="row"><b>More trades</b><input type="range" id="pace" data-f="${p}" min="1" max="5" step="1" value="${f.value||1}" aria-label="Selling pace" style="flex:1;max-width:340px"><b>More plat</b></div><div id="pace-fx" class="note">working out the effect…</div></div>`
+  :f.kind==="bool"
   ?`<label class="alf-r"><input type="checkbox" data-f="${p}" ${f.value?"checked":""}> <span>${esc(f.label)}</span> ${f.changed?`<span class="tag p">edited</span>`:""}<span class="mut"> ${esc(ALF_HELP[p]||"")}</span></label>`
   :`<label class="alf-r"><span class="alf-l">${esc(ALF_HELP[p]?f.label:lab)}</span> <input type="number" data-f="${p}" value="${f.value}" min="${f.min}" max="${f.max}" step="1" style="width:84px"> ${f.changed?`<span class="tag p">edited</span> <span class="mut">rules.toml: ${f.default}</span>`:""}<span class="mut"> ${esc(ALF_HELP[p]||"")}</span></label>`};
  const nf=x.not_for_sale;
@@ -340,7 +350,10 @@ async function rAlf(){const x=await get("/api/autolist/filters"),F=Object.fromEn
  <div class="row"><input type="text" id="nf-q" list="nf-opts" placeholder="add an item you own…" style="width:260px"><datalist id="nf-opts">${(S?S.holdings:[]).filter(h=>!h.nfs).slice(0,3000).map(h=>`<option value="${esc(h.name)}${h.rank?" (rank "+h.rank+")":""}${h.subtype?" ["+h.subtype+"]":""}">`).join("")}</datalist><button class="b" id="nf-add">Mark not for sale</button></div>
  ${nf.length?`<table><tr><th>Item</th><th class="n">Own</th><th></th></tr>${nf.map((n,i)=>`<tr><td>${esc(n.name)} ${n.rank?`<span class="tag">rank ${n.rank}</span>`:""}${n.subtype?`<span class="tag">${esc(n.subtype)}</span>`:""}</td><td class="n ${n.count?"":"mut"}">${n.count||"none now"}</td><td><button class="b" data-un="${i}">Allow sale</button></td></tr>`).join("")}</table>`:'<p class="mut">Nothing marked yet.</p>'}`;
  const vals=()=>Object.fromEntries([...document.querySelectorAll("[data-f]")].map(e=>[e.dataset.f,e.type==="checkbox"?e.checked:e.value]));
+ wirePace();
  $("#alf-save").onclick=async()=>{try{await post("/api/autolist/filters",{values:vals()});toast("Filters saved");rAlf();refresh()}catch(e){toast(e.message,1)}};
+ // the slider saves itself on release; everything else goes as last saved, so half-typed boxes aren't saved and stay on screen
+ $("#pace").onchange=async e=>{try{await post("/api/autolist/filters",{values:{...Object.fromEntries(x.fields.map(f=>[f.path,f.value])),"autolist.pace":e.target.value}});$("#alf-reset").disabled=false;toast("Selling pace saved")}catch(err){toast(err.message,1)}};
  $("#alf-reset").onclick=async()=>{if(!confirm("Throw away your edits and use the values in rules.toml?"))return;try{await post("/api/autolist/filters",{reset:true});toast("Back to rules.toml");rAlf();refresh()}catch(e){toast(e.message,1)}};
  document.querySelectorAll("[data-un]").forEach(b=>b.onclick=async()=>{try{await post("/api/notforsale",{key:nf[b.dataset.un].key,on:false});rAlf();refresh()}catch(e){toast(e.message,1)}});
  $("#nf-add").onclick=async()=>{const v=$("#nf-q").value.trim().toLowerCase();if(!v)return;const h=(S?S.holdings:[]).find(h=>(h.name+(h.rank?" (rank "+h.rank+")":"")+(h.subtype?" ["+h.subtype+"]":"")).toLowerCase()===v)||(S?S.holdings:[]).filter(h=>h.name.toLowerCase()===v)[0];

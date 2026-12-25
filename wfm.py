@@ -58,14 +58,33 @@ def stats_volume(slug, days=14):
             tot[k] = tot.get(k, 0) + v; val[k] = val.get(k, 0) + v * (r.get("wa_price") or r.get("avg_price") or 0)
     return [{"rank": k[0], "subtype": k[1], "per_day": round(v / days, 2), "price": round(val[k] / v, 1) if v else None} for k, v in tot.items()]
 
-def target(slug, order, rules, rank=None, subtype=None):
+# the selling-pace slider: (undercut the cheapest seller?, % asked above the cheapest). 1 = most buyers ... 5 = most plat per sale
+PACE = {1: (True, 0), 2: (False, 0), 3: (False, 10), 4: (False, 20), 5: (False, 35)}
+
+def reference_price(rivals, avg=None):
+    """The seller price to price against: normally the cheapest. A single seller far below the next one (25%+ and 2p+ cheaper, and
+    well under the recent average sold price) is ignored, so one dumper doesn't drag your price down. Needs 3+ sellers to judge."""
+    rivals = sorted(rivals); low = rivals[0]
+    if len(rivals) < 3 or rivals[1] - low < 2 or low > rivals[1] * 0.75 or (avg and low >= avg * 0.85): return low
+    return int(max(low, min(rivals[1], -(-avg * 110 // 100)))) if avg else rivals[1]     # don't jump far past what it actually sells for
+
+def pace_price(rivals, r, level=1, avg=None):
+    """Price for a listing given the other online sellers' prices, at a slider level. Above the cheapest (levels 3-5) it never
+    goes past 150% of the recent average sold price, and never below the cheapest seller. A lone lowball is ignored."""
+    low = reference_price(rivals, avg); under, prem = PACE.get(int(level or 1), PACE[1])
+    new = low - (r["undercut"] if under else 0)
+    if prem:
+        new = int(low * (1 + prem / 100) + 0.5)
+        if avg: new = max(low, min(new, -(-avg * 150 // 100)))        # ceil
+    return int(max(new, r["min_price"]))
+
+def target(slug, order, rules, rank=None, subtype=None, avg=None):
     r = {**rules["defaults"], **rules.get("items", {}).get(slug, {})}
     top = top_orders(slug, rank, subtype)["sell"]
     mine = order["id"]
     rivals = [o["platinum"] for o in top if o["id"] != mine]
     if not rivals: return None, r, "no competing sellers"
-    new = max(min(rivals) - r["undercut"], r["min_price"])
-    return new, r, ""
+    return pace_price(rivals, r, rules.get("autolist", {}).get("pace", 1), avg), r, ""
 
 def protected_slugs(rules):
     """Prime parts whose parent frame/weapon you have NOT built (from Kronos data)."""
