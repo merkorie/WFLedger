@@ -539,6 +539,7 @@ function rSet(){if(!S){$("#main").textContent="loading…";return}
  <p class="note">Game data (item names, recipes, relic drops) refreshes itself weekly from the open-source warframe-public-export-plus repo. ${S.gamedata.age==null?"Never updated.":"Last updated "+S.gamedata.age.toFixed(1)+" days ago."} ${S.gamedata.running?"Updating…":""} <button class="b" id="gd">Update now</button> <span class="mut">${esc(S.gamedata.msg||"")}</span></p>
  <p><label><input type="checkbox" id="as" ${S.settings.auto_sync?"checked":""}> Auto-fix listings when your inventory changes (needs token)</label></p>
  <p class="note">Checks every 30 seconds. When your inventory syncs and you now hold fewer of a listed item, it lowers or deletes that order. Off by default.</p>
+ <p class="note">If the app was started more than once, or something is left running after you closed it (an old server holding the port, a stuck screen reader), <button class="b" id="cl">Clean up leftovers</button> stops those. It never touches this window or Warframe. If the app won't open at all, run <code>python cleanup.py --kill</code> in this folder.</p>
  <p class="note">Pricing rules, price floors, keep-counts and the autolist switch live in <code>rules.toml</code>. Restart isn't needed; it's re-read on every request.</p>
  <p class="note">Everything the app does (logins, syncs, trades, every change on warframe.market, errors) is written to <code>${esc(S.log_path||"logs/tenno-ledger.log")}</code>. Your market token is never written to it.</p>`;
  if($("#t-go"))$("#t-go").onclick=async()=>{const t=$("#t-in").value,m=$("#t-msg"),g=$("#t-go");
@@ -549,6 +550,7 @@ function rSet(){if(!S){$("#main").textContent="loading…";return}
    const m2=$("#t-msg");if(m2){m2.className="note ok";m2.textContent="Connected as "+r.user+(r.plan.length?`. ${r.plan.length} listing(s) need fixing; see Trade sync.`:". Your listings match your inventory.")}}
   catch(e){m.className="note bad";m.textContent=e.message+" The box keeps what you pasted so you can fix it.";g.disabled=false;g.textContent="Connect & sync"}};
  if($("#t-out"))$("#t-out").onclick=async()=>{await post("/api/token/forget");toast("token forgotten");await refresh();render()};
+ $("#cl").onclick=async()=>{try{const l=(await get("/api/cleanup")).items;if(!l.length)return toast("Nothing left over");if(!confirm("Stop "+l.length+" leftover process(es)?\n\n"+l.map(x=>x.what+" (pid "+x.pid+")").join("\n")))return;const r=await post("/api/cleanup");toast("Stopped "+r.stopped.length+" of "+l.length)}catch(e){toast(e.message,1)}};
  $("#gd").onclick=async()=>{await post("/api/gamedata");toast("updating game data…");setTimeout(()=>{refresh().then(render)},8000)};
  $("#ai").onchange=async e=>{try{await post("/api/settings",{auto_inv:e.target.checked});toast("saved");refresh()}catch(x){toast(x.message,1)}};
  wireThemes();

@@ -22,6 +22,8 @@ import wfm, inventory, features, gamedata, notes, notifier, trades, sync as invs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("WFL_PORT", 8765))
+# Windows otherwise lets a second copy listen on the same port, so an old server keeps answering after a "restart"
+ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
 SECRET = secrets.token_urlsafe(16)
 SCHEME = os.environ.get("WFM_SCHEME", "Bearer")
 LOCK = threading.Lock()                       # wfm.call keeps global rate-limit state
@@ -1139,6 +1141,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, riven.grade_listing({"stats": st, "rank": int(q.get("rank") or 8), "weapon": q["weapon"]}, wt))
             if u.path == "/api/snipe": return self._send(200, SNIPE)
             if u.path == "/api/log": return self._send(200, read_log())
+            if u.path == "/api/cleanup": import cleanup; return self._send(200, {"items": cleanup.find(os.getpid())})
             if u.path == "/api/ping": PING["last"] = time.time(); return self._send(200, {"ok": True})
             if u.path == "/api/bye": PING["bye"] = time.time(); return self._send(200, {"ok": True})
             if u.path == "/api/autolist":
@@ -1247,6 +1250,9 @@ class H(BaseHTTPRequestHandler):
                 if b.get("subtype"): body["subtype"] = b["subtype"]
                 if it.get("bulkTradable"): body["perTrade"] = 1
                 r = api("POST", "/order", body, auth=True); log_action("buy order placed", it["i18n"]["en"]["name"], f'{body["quantity"]} at {body["platinum"]}p (flip)'); return self._send(200, r)
+            if self.path == "/api/cleanup":
+                import cleanup; done = cleanup.kill(cleanup.find(os.getpid())); LOG.info("Cleanup stopped %d leftover process(es): %s", len(done), ", ".join(f'{x["what"]} {x["pid"]}' for x in done) or "none")
+                return self._send(200, {"stopped": done})
             if self.path == "/api/fissure/test": fissure_test(); return self._send(200, {"ok": True})
             if self.path == "/api/settings":
                 s = get_settings(); s.update({k: bool(v) for k, v in b.items() if k in ("auto_sync", "auto_inv", "auto_run", "fissure_overlay")})
