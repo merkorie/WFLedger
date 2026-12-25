@@ -1,6 +1,6 @@
 """Local dashboard for your warframe.market + Kronos tools. Run:  python server.py
 Binds to 127.0.0.1 only. Token comes from env var WFM_JWT (never stored on disk).
-Every write needs the per-run secret embedded in the page, so other sites can't POST to it.
+Every /api request needs the per-run secret embedded in the page, so other sites can't read from it or drive it.
 """
 import json, os, queue, re, secrets, sys, threading, time, tomllib, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1050,19 +1050,28 @@ def fissure_test():
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", nonce=None):
         b = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code); self.send_header("Content-Type", ctype)
+        # Only our own <script> blocks (they carry the nonce) may run, so text from other players can't execute even if it isn't escaped.
+        csp = "default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        self.send_header("Content-Security-Policy", csp + (f"; script-src 'nonce-{nonce}'" if nonce else ""))
+        for k, v in (("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Cache-Control", "no-store")):
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _ok_secret(self): return secrets.compare_digest(self.headers.get("X-Secret", "").encode(), SECRET.encode())
     def _ok_host(self): return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
 
     def do_GET(self):
         if not self._ok_host(): return self._send(403, {"error": "bad host"})
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        # reads need the secret too: any website can otherwise call them (/api/bye would close the app)
+        if u.path.startswith("/api/") and not self._ok_secret(): return self._send(403, {"error": "This page is out of date. Reload it."})
         try:
             if u.path == "/":
-                html = open(os.path.join(HERE, "index.html"), encoding="utf-8").read().replace("__SECRET__", SECRET)
-                return self._send(200, html.encode(), "text/html; charset=utf-8")
+                nonce = secrets.token_urlsafe(16)
+                html = open(os.path.join(HERE, "index.html"), encoding="utf-8").read().replace("<script>", f'<script nonce="{nonce}">').replace("__SECRET__", SECRET)
+                return self._send(200, html.encode(), "text/html; charset=utf-8", nonce)
             if u.path == "/api/state":
                 hs = holdings(); r = rules()
                 return self._send(200, {"holdings": hs, "progress": PROG, "token": bool(os.environ.get("WFM_JWT")), "user": USER["name"],
@@ -1127,9 +1136,14 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if not self._ok_host() or self.headers.get("X-Secret") != SECRET:
+        if not self._ok_host() or not self._ok_secret():
             return self._send(403, {"error": "forbidden"})
-        n = int(self.headers.get("Content-Length") or 0); b = json.loads(self.rfile.read(n) or b"{}")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= n <= 2_000_000: return self._send(413, {"error": "request too large"})
+            b = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(b, dict): raise ValueError
+        except ValueError: return self._send(400, {"error": "bad request"})
         try:
             if self.path == "/api/token":
                 try: name = connect(b.get("token"), bool(b.get("remember")))

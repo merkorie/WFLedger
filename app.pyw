@@ -62,7 +62,8 @@ def main():
     # own profile folder => its own browser process, which lives exactly as long as the window
     prof = os.path.join(HERE, ".app-profile")
     subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1280,860",
-                      "--no-first-run", "--no-default-browser-check"])
+                      "--no-first-run", "--no-default-browser-check"],
+                     env={k: v for k, v in os.environ.items() if k != "WFM_JWT"})       # the browser never needs your market token
     # Don't wait on the browser (it may hand off to an already-open window and exit at once).
     # The watchdog in server.py ends this process when the page closes.
     if srv: threading.Event().wait()

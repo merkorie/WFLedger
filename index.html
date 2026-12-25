@@ -91,12 +91,13 @@ applyTheme(themeState());
 const SECRET="__SECRET__";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function get(p){const r=await fetch(p);const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+const AUTH={"X-Secret":SECRET};
+async function get(p){const r=await fetch(p,{headers:AUTH});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 async function post(p,b){const r=await fetch(p,{method:"POST",headers:{"X-Secret":SECRET,"Content-Type":"application/json"},body:JSON.stringify(b||{})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.borderLeftColor=bad?"var(--bad)":"var(--acc)";t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",4500)}
 const tabs={world:"World",inv:"Inventory",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",alf:"Autolist filters",deals:"Underpriced",flips:"Flips",factions:"Faction mods",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
-setInterval(()=>fetch("/api/ping").catch(()=>{}),5000);fetch("/api/ping").catch(()=>{});
-addEventListener("pagehide",()=>{try{fetch("/api/bye",{keepalive:true})}catch(e){}});
+const ping=()=>fetch("/api/ping",{headers:AUTH}).catch(()=>{});setInterval(ping,5000);ping();
+addEventListener("pagehide",()=>{try{fetch("/api/bye",{keepalive:true,headers:AUTH})}catch(e){}});
 let tab="inv",S=null,filt={cat:"",q:"",hide:true,multi:false,minv:0,vault:"",setc:false,fav:false,nfs:false};
 const groups=[["Market",["inv","autolist","alf","deals","flips","factions","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
 $("#nav").innerHTML=groups.map(([g,ks])=>`<div class="grp"><div class="gt">${g}</div>${ks.map(k=>`<button data-k="${k}">${tabs[k]}</button>`).join("")}</div>`).join("");
