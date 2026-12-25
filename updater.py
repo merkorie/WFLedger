@@ -39,7 +39,8 @@ def _apply(body, here):
 def update(port=8765, here=HERE):
     """Never raises: if anything goes wrong the app starts with the version it already has."""
     try:
-        if os.path.exists(os.path.join(here, ".git")) or os.path.exists(os.path.join(here, "no-update")) or _running(port): return
+        if os.path.exists(os.path.join(here, ".git")) or os.path.exists(os.path.join(here, "no-update")): return
+        if _running(port): print(f"Update skipped: the app is already running (port {port} is in use)"); return
         stamp = os.path.join(here, "data", "version.txt")
         sha = _get(SHA_URL, 8, "-H", "Accept: application/vnd.github.sha").decode().strip()
         if len(sha) != 40 or not all(c in "0123456789abcdef" for c in sha): raise ValueError("no version from GitHub")
