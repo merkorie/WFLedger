@@ -5,11 +5,14 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _LOCAL = os.path.join(_HERE, "data")
 _KRONOS = os.environ.get("KRONOS_DATA") or os.path.expandvars(r"%LOCALAPPDATA%\Cephalon Kronos\data")
 # game data (names, recipes): our own copy if present, else Kronos's. Inventory: whichever is newer.
-DATA = _LOCAL if os.path.exists(os.path.join(_LOCAL, "export", "dict.en.json")) else _KRONOS
+_has = lambda d: os.path.exists(os.path.join(d, "export", "dict.en.json"))
+DATA = _KRONOS if _has(_KRONOS) and not _has(_LOCAL) else _LOCAL      # a new install downloads into _LOCAL
 _cands = [p for p in (os.path.join(_LOCAL, "inventory.json"), os.path.join(_KRONOS, "user", "inventory.json")) if os.path.exists(p)]
 INV = max(_cands, key=os.path.getmtime) if _cands else os.path.join(_LOCAL, "inventory.json")
 
-def _j(p): return json.load(open(p, encoding="utf-8"))
+def _j(p):
+    try: return json.load(open(p, encoding="utf-8"))
+    except FileNotFoundError: return {}      # new install: nothing synced or downloaded yet
 
 def load():
     ex = lambda n: _j(os.path.join(DATA, "export", n))

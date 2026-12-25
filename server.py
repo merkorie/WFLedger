@@ -1069,7 +1069,7 @@ class H(BaseHTTPRequestHandler):
                     "saved": os.path.exists(TOKEN_FILE), "sync": SYNC, "gamedata": {**GD, "age": gamedata.age_days()},
                     "autolist": r.get("autolist", {}).get("enabled", False), "log_path": LOGFILE, "settings": get_settings(),
                     "value": sum(h["value"] or 0 for h in hs if not h["protected"] and not h["nfs"]),
-                    "inventory_time": os.path.getmtime(inventory.INV)})
+                    "inventory_time": os.path.getmtime(inventory.INV) if os.path.exists(inventory.INV) else 0})
             if u.path == "/api/flips": return self._send(200, {**FLIP, "share": FLIP_SHARE, "limit": int(rules().get("autolist", {}).get("order_limit", 100)), "enabled": rules().get("autolist", {}).get("enabled", False), "token": bool(os.environ.get("WFM_JWT"))})
             if u.path == "/api/factions": return self._send(200, FACTION)
             if u.path == "/api/autolist/filters": return self._send(200, filters_view())

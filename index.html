@@ -105,7 +105,7 @@ async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,
  const sy=S.sync, bs=$("#b-sync"); if(bs){bs.disabled=sy.running;bs.textContent=sy.running?"Syncing…":"Sync inventory"}
  if(wasSyncing&&!sy.running&&sy.msg)toast(sy.msg,!sy.ok); wasSyncing=sy.running;
  const d=new Date(S.inventory_time*1000);
- $("#s-inv").textContent="Inventory synced "+d.toLocaleString();$("#s-inv").className="pill ok";$("#stock").textContent=Math.round(S.value||0).toLocaleString()+" platinum";
+ $("#s-inv").textContent=S.inventory_time?"Inventory synced "+d.toLocaleString():"Inventory not synced yet";$("#s-inv").className="pill "+(S.inventory_time?"ok":"bad");$("#stock").textContent=Math.round(S.value||0).toLocaleString()+" platinum";
  $("#s-tok").textContent=S.token?("Logged in"+(S.user?" as "+S.user:"")):"Not logged in (read-only)";$("#s-tok").className="pill "+(S.token?"ok":"bad");
  $("#s-auto").textContent="Autolist "+(S.autolist?"on":"off");$("#s-auto").className="pill "+(S.autolist?"ok":"");
  const p=S.progress,sp=$("#s-prog");if(p.total&&p.done<p.total){sp.style.display="";sp.textContent=`Pricing ${p.done} of ${p.total}`}else sp.style.display="none";
@@ -515,7 +515,8 @@ function themeUI(){const st=themeState(),c={...CUST0,...st.c},sw=t=>`<i>${[t.bg,
 function wireThemes(){document.querySelectorAll("[data-th]").forEach(b=>b.onclick=()=>{const id=b.dataset.th,old=themeState();setTheme(id==="custom"?{id,c:old.c||{...CUST0}}:{id,c:old.c});rSet()});
  document.querySelectorAll("[data-c]").forEach(i=>i.oninput=()=>{const st=themeState();setTheme({id:"custom",c:{...CUST0,...st.c,[i.dataset.c]:i.value}})});
  document.querySelectorAll("[data-c]").forEach(i=>i.onchange=()=>rSet())}
-function rSet(){$("#main").innerHTML=themeUI()+`<h3>Market login</h3>
+function rSet(){if(!S){$("#main").textContent="loading…";return}
+ $("#main").innerHTML=themeUI()+`<h3>Market login</h3>
  ${S.token?`<p class="ok">Connected${S.user?" as <b>"+esc(S.user)+"</b>":""}. The token lives in this server's memory${S.saved?" and is saved encrypted for your Windows user":""}.</p><button class="b" id="t-out">Disconnect and forget token</button>`:
  `<p class="note">Paste your warframe.market session token. It is sent only to api.warframe.market, never shown again, and not written to disk unless you tick the box. It expires, so you'll re-paste now and then.</p>
  <div class="row"><input type="password" id="t-in" placeholder="paste token" style="width:340px" autocomplete="off"><label><input type="checkbox" id="t-rem"> remember on this PC (encrypted)</label><button class="b pri" id="t-go">Connect &amp; sync</button></div><p id="t-msg" class="note" role="status" style="min-height:1.5em"></p>`}
@@ -538,5 +539,6 @@ function rSet(){$("#main").innerHTML=themeUI()+`<h3>Market login</h3>
  $("#ai").onchange=async e=>{try{await post("/api/settings",{auto_inv:e.target.checked});toast("saved");refresh()}catch(x){toast(x.message,1)}};
  wireThemes();
  $("#as").onchange=async e=>{try{await post("/api/settings",{auto_sync:e.target.checked});toast("saved");refresh()}catch(x){toast(x.message,1)}}}
-refresh().then(()=>{if(S&&!S.token)tab="set";render()});setInterval(refresh,4000);
+if(location.protocol==="file:"){$("#nav").innerHTML="";$("#main").innerHTML="<h3>Start the app first</h3><p>This page only works when the app is running. Close this window and double-click <b>app.pyw</b> in the same folder (needs Python 3.11 or newer).</p>"}
+else{refresh().then(()=>{if(S&&!S.token)tab="set";render()});setInterval(refresh,4000)}
 </script></body></html>

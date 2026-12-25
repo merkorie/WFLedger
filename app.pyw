@@ -25,6 +25,8 @@ def find_browser():
         if os.path.exists(p): return p
 
 def main():
+    import updater                                              # before server, so new code is what gets loaded
+    updater.update(int(os.environ.get("WFL_PORT", 8765)))
     import server
     wfm_items = server.wfm.items_cached
     server.LOG.info("Tenno Ledger started (desktop app)")
