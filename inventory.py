@@ -99,6 +99,34 @@ def prime_parts(items=None):
                              vaulted=vp.get(p, False)))
     return rows
 
+def ducat_parts(items):
+    """Everything you hold that Baro's kiosk takes, valued by the game data's primeSellingPrice.
+    Unlike prime_parts() this includes component blueprints and crafted components (ducats only: they can't be traded, so no slug).
+    A prime newer than the game data takes warframe.market's ducat value instead, marked from_market."""
+    inv, names, meta, recipes, parent_of = load()
+    own = owned_paths(inv); vp = part_vaulted(items, recipes)
+    by_ref = {i["gameRef"]: i for i in items if i.get("gameRef")}
+    built_from_bp = {r.get("resultType") for r in recipes.values()}
+    nm = lambda p: (names.get((meta.get(p) or {}).get("name") or "") or "").replace("<ARCHWING> ", "")
+    have = {}
+    for src in ("MiscItems", "Recipes"):
+        for x in inv.get(src, []): have[x["ItemType"]] = have.get(x["ItemType"], 0) + x["ItemCount"]
+    sets = {i["slug"][:-4]: i["gameRef"] for i in items if i["slug"].endswith("_set") and i.get("gameRef")}
+    rows = []
+    for p, n in have.items():
+        it = by_ref.get(p); ducats = meta.get(p, {}).get("primeSellingPrice")
+        from_market = not ducats and bool(it and it.get("ducats"))
+        if from_market: ducats = it["ducats"]
+        if not ducats or n <= 0: continue
+        result = recipes.get(p, {}).get("resultType")          # set when p is a blueprint
+        if result: parent = parent_of.get(result) if result.endswith("Component") else result
+        else: parent = parent_of.get(p)
+        if from_market and it: parent = next((g for s, g in sets.items() if it["slug"].startswith(s + "_")), parent)
+        name = it["i18n"]["en"]["name"] if it else nm(p) or (nm(result) + " Blueprint" if nm(result) else p.rsplit("/", 1)[-1])
+        rows.append(dict(name=name, slug=it["slug"] if it else None, count=n, ducats=ducats, crafted=p in built_from_bp, from_market=from_market,
+                         built=parent in own if parent else None, vaulted=vp.get(p, False)))
+    return rows
+
 if __name__ == "__main__":
     rows = prime_parts()
     unk = [r for r in rows if r["built"] is None]

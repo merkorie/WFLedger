@@ -265,6 +265,18 @@ def holdings():
                     "value": (p["sell"] or 0) * h["count"] if p.get("sell") is not None else None})
     return out
 
+def ducats_view():
+    """Ducanator rows: each ducat-able part with its spare count (after protect, keep-counts and Not for sale) and cached market price."""
+    r = rules(); keep = r.get("autolist", {}).get("keep", {}).get("primes", 0); protect = r.get("protect", {}).get("unbuilt_prime_parts", True)
+    nfs = set(get_settings().get("not_for_sale", [])); rows = []
+    for h in inventory.ducat_parts(wfm.items_cached()):
+        k = key(h["slug"], None, None); p = PRICES.get(k, {}) if h["slug"] else {}
+        kept = "not built yet" if protect and h["built"] is False else "not for sale" if h["slug"] and nfs_key(*k) in nfs else ""
+        rows.append({**h, "kept": kept, "spare": 0 if kept else max(h["count"] - keep, 0), "sell": p.get("sell"),
+                     "priced_at": p.get("ts") if "sell" in p else None, "per_day": per_day(*k) if h["slug"] else None})
+    balance = inventory._j(inventory.INV).get("PrimeTokens")
+    return {"rows": rows, "keep": keep, "balance": balance, "progress": PROG}
+
 def my_orders_view():
     ids = {i["id"]: i for i in wfm.items_cached()}
     res = []
@@ -1113,6 +1125,7 @@ class H(BaseHTTPRequestHandler):
                     "autolist": r.get("autolist", {}).get("enabled", False), "log_path": LOGFILE, "settings": get_settings(),
                     "value": sum(h["value"] or 0 for h in hs if not h["protected"] and not h["nfs"]),
                     "inventory_time": os.path.getmtime(inventory.INV) if os.path.exists(inventory.INV) else 0})
+            if u.path == "/api/ducats": return self._send(200, ducats_view())
             if u.path == "/api/flips": return self._send(200, {**FLIP, "share": FLIP_SHARE, "limit": int(rules().get("autolist", {}).get("order_limit", 100)), "enabled": rules().get("autolist", {}).get("enabled", False), "token": bool(os.environ.get("WFM_JWT"))})
             if u.path == "/api/factions": return self._send(200, FACTION)
             if u.path == "/api/autolist/filters": return self._send(200, filters_view())
@@ -1192,6 +1205,9 @@ class H(BaseHTTPRequestHandler):
                 hs = [h for h in holdings() if h["tradable"] and not h["protected"]
                       and (not b.get("cat") or h["cat"] == b["cat"]) and h["sell_qty"] > 0]
                 queue_prices([key(h["slug"], h["rank"], h["subtype"]) for h in hs][:b.get("limit", 150)])
+                return self._send(200, {"queued": PROG["total"]})
+            if self.path == "/api/ducats/prices":                    # no 150 cap: one click prices every spare tradable part
+                queue_prices(list(dict.fromkeys(key(h["slug"], None, None) for h in ducats_view()["rows"] if h["slug"] and h["spare"])))
                 return self._send(200, {"queued": PROG["total"]})
             if self.path == "/api/relics/prices":
                 items = wfm.items_cached()

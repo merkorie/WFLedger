@@ -36,6 +36,7 @@ button.b:disabled{opacity:.45;cursor:default}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}
 tr:hover td{background:var(--hov2)}
+th[data-s]{cursor:pointer;user-select:none}th[data-s]:hover,th.on{color:var(--tx)}
 th{color:var(--mut);font-weight:500;font-size:13px;position:sticky;top:0;background:var(--bg);border-bottom-color:var(--line2)}
 td.n,th.n{text-align:right}
 .mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
@@ -95,11 +96,11 @@ const AUTH={"X-Secret":SECRET};
 async function get(p){const r=await fetch(p,{headers:AUTH});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 async function post(p,b){const r=await fetch(p,{method:"POST",headers:{"X-Secret":SECRET,"Content-Type":"application/json"},body:JSON.stringify(b||{})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.borderLeftColor=bad?"var(--bad)":"var(--acc)";t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",4500)}
-const tabs={world:"World",inv:"Inventory",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",alf:"Autolist filters",deals:"Underpriced",flips:"Flips",factions:"Faction mods",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
+const tabs={world:"World",inv:"Inventory",ducats:"Ducanator",orders:"My orders",sync:"Trade sync",invest:"Invest",relics:"Relics",progress:"Prime progress",autolist:"Autolist",alf:"Autolist filters",deals:"Underpriced",flips:"Flips",factions:"Faction mods",trades:"Trades",analytics:"Trade analytics",rivens:"Rivens",sets:"Set manager",foundry:"Foundry",mastery:"Mastery",stats:"Stats",checklist:"Checklist",notes:"Notes",alerts:"Alerts",fiss:"Fissure rewards",rep:"Rep",set:"Settings"};
 const ping=()=>fetch("/api/ping",{headers:AUTH}).catch(()=>{});setInterval(ping,5000);ping();
 addEventListener("pagehide",()=>{try{fetch("/api/bye",{keepalive:true,headers:AUTH})}catch(e){}});
 let tab="inv",S=null,filt={cat:"",q:"",hide:true,multi:false,minv:0,vault:"",setc:false,fav:false,nfs:false};
-const groups=[["Market",["inv","autolist","alf","deals","flips","factions","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
+const groups=[["Market",["inv","ducats","autolist","alf","deals","flips","factions","orders","trades","analytics","rivens","sets","sync","invest","relics","progress"]],["Game",["world","foundry","mastery","fiss","alerts"]],["You",["stats","checklist","notes","rep","set"]]];
 $("#nav").innerHTML=groups.map(([g,ks])=>`<div class="grp"><div class="gt">${g}</div>${ks.map(k=>`<button data-k="${k}">${tabs[k]}</button>`).join("")}</div>`).join("");
 $("#nav").onclick=e=>{if(e.target.dataset.k){tab=e.target.dataset.k;render()}};
 async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,1);return}
@@ -113,7 +114,7 @@ async function refresh(){try{S=await get("/api/state")}catch(e){toast(e.message,
  if(tab==="inv")render()}
 let wasSyncing=false;
 document.addEventListener("click",async e=>{if(e.target.id==="b-sync"){try{await post("/api/inventory/sync");toast("syncing…");refresh()}catch(x){toast(x.message,1)}}});
-function render(){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));$("#page-title").textContent=tabs[tab];({world:rWorld,inv:rInv,orders:rOrders,sync:rSync,invest:rInvest,relics:rRelics,progress:rProgress,autolist:rAutolist,alf:rAlf,deals:rDeals,flips:rFlips,factions:rFactions,trades:rTrades,analytics:rAnalytics,rivens:rRivens,sets:rSets,foundry:rFoundry,mastery:rMastery,stats:rStats,checklist:rChecklist,notes:rNotes,alerts:rAlerts,fiss:rFiss,rep:rRep,set:rSet})[tab]()}
+function render(){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k===tab));$("#page-title").textContent=tabs[tab];({world:rWorld,inv:rInv,ducats:rDucats,orders:rOrders,sync:rSync,invest:rInvest,relics:rRelics,progress:rProgress,autolist:rAutolist,alf:rAlf,deals:rDeals,flips:rFlips,factions:rFactions,trades:rTrades,analytics:rAnalytics,rivens:rRivens,sets:rSets,foundry:rFoundry,mastery:rMastery,stats:rStats,checklist:rChecklist,notes:rNotes,alerts:rAlerts,fiss:rFiss,rep:rRep,set:rSet})[tab]()}
 const money=n=>n==null?'<span class="mut">–</span>':n+"p";
 
 function rInv(){if(!S){$("#main").textContent="loading…";return}
@@ -147,6 +148,41 @@ function rInv(){if(!S){$("#main").textContent="loading…";return}
    $("#buyers").innerHTML=`<h3>Online buyers: ${esc(h.name)}</h3>`+(r.length?`<table><tr><th>Player</th><th>Status</th><th class="n">Offer</th><th>Copy</th></tr>${r.map(x=>`<tr><td>${esc(x.user)}</td><td class="mut">${x.status}</td><td class="n">${x.platinum}p</td><td><button class="b" data-c="${esc(x.invite)}">/inv</button> <button class="b" data-c="${esc(x.whisper)}">whisper</button></td></tr>`).join("")}</table>`:'<p class="mut">no buyers online</p>');
    document.querySelectorAll("[data-c]").forEach(c=>c.onclick=()=>{navigator.clipboard.writeText(c.dataset.c);toast("copied – paste it in game chat")});
    $("#buyers").scrollIntoView()}catch(e){toast(e.message,1)}})}
+
+let duT=null,duX=null,duF={at:10,q:"",show:"",vault:"",hide:true,sort:"ratio",dir:-1};
+async function rDucats(){clearInterval(duT);$("#main").textContent="loading…";
+ try{duX=await get("/api/ducats")}catch(e){$("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`;return}
+ if(tab!=="ducats")return;
+ $("#main").innerHTML=`<p class="note">Your Prime parts with what Baro Ki'Teer's ducat kiosk pays for them (from the game's data) next to the lowest warframe.market price. A part with many ducats per platinum is worth more at the kiosk; one with few is worth selling. Spare leaves out your keep-count for prime parts (now ${duX.keep}), parts of primes you haven't built and anything marked Not for sale. Nothing here trades or lists anything.</p>
+ <div class="row"><button class="b pri" id="du-px">Fetch prices</button><label>ducats at <input type="number" id="du-at" value="${duF.at}" min="1" step="0.5" style="width:64px"> or more per plat</label>
+  <input type="text" id="du-q" placeholder="search…" value="${esc(duF.q)}">
+  <select id="du-show">${[["","all suggestions"],["ducats","trade for ducats"],["plat","sell for plat"],["unpriced","no price"]].map(([v,t])=>`<option value="${v}" ${duF.show===v?"selected":""}>${t}</option>`).join("")}</select>
+  <select id="du-vt">${[["","vaulted + not"],["v","vaulted only"],["n","not vaulted"]].map(([v,t])=>`<option value="${v}" ${duF.vault===v?"selected":""}>${t}</option>`).join("")}</select>
+  <label><input type="checkbox" id="du-h" ${duF.hide?"checked":""}> hide kept</label><span class="note" id="du-st"></span></div><div id="du-body"></div>`;
+ $("#du-at").oninput=e=>{duF.at=+e.target.value||10;duDraw()};$("#du-q").oninput=e=>{duF.q=e.target.value;duDraw()};
+ $("#du-show").onchange=e=>{duF.show=e.target.value;duDraw()};$("#du-vt").onchange=e=>{duF.vault=e.target.value;duDraw()};$("#du-h").onchange=e=>{duF.hide=e.target.checked;duDraw()};
+ $("#du-px").onclick=async()=>{try{const r=await post("/api/ducats/prices");toast(r.queued?`pricing ${r.queued} parts…`:"Prices are less than 15 minutes old");duPoll()}catch(e){toast(e.message,1)}};
+ $("#du-body").onclick=e=>{const k=e.target.dataset.s;if(!k)return;duF.dir=duF.sort===k?-duF.dir:(k==="name"?1:-1);duF.sort=k;duDraw()};
+ duDraw();if(duX.progress.done<duX.progress.total)duPoll()}
+function duPoll(){clearInterval(duT);duT=setInterval(async()=>{if(tab!=="ducats")return clearInterval(duT);
+ try{duX=await get("/api/ducats")}catch(e){return}
+ if(tab!=="ducats")return;duDraw();if(duX.progress.done>=duX.progress.total)clearInterval(duT)},3000)}
+function duDraw(){const at=duF.at,rows=duX.rows.map(r=>{const ratio=r.sell?r.ducats/r.sell:null;
+  const pick=!r.spare?"keep":!r.slug?"ducats":ratio==null?"unpriced":ratio>=at?"ducats":"plat";return{...r,ratio,pick,total:r.ducats*r.spare}});
+ const sum=(pick,f)=>rows.filter(r=>r.pick===pick).reduce((a,r)=>a+f(r),0),unp=rows.filter(r=>r.pick==="unpriced").length;
+ const val={name:r=>r.name.toLowerCase(),count:r=>r.count,spare:r=>r.spare,ducats:r=>r.ducats,sell:r=>r.sell,ratio:r=>r.slug?r.ratio:Infinity,per_day:r=>r.per_day,total:r=>r.total}[duF.sort];
+ const shown=rows.filter(r=>(!duF.hide||r.pick!=="keep")&&(!duF.show||r.pick===duF.show)&&(!duF.vault||(duF.vault==="v")===r.vaulted)&&r.name.toLowerCase().includes(duF.q.toLowerCase()))
+  .sort((a,b)=>{const x=val(a),y=val(b);if(x===y)return a.name.localeCompare(b.name);if(x==null)return 1;if(y==null)return-1;return(x>y?1:-1)*duF.dir});
+ const pr=duX.progress,old=Math.min(...rows.filter(r=>r.spare&&r.priced_at).map(r=>r.priced_at));
+ $("#du-px").disabled=pr.done<pr.total;$("#du-st").textContent=pr.done<pr.total?`pricing ${pr.done} of ${pr.total}…`:isFinite(old)?"oldest price: "+left2(old*1000):"no prices yet";
+ const th=(k,t,n,tip)=>`<th data-s="${k}" class="${n?"n ":""}${duF.sort===k?"on":""}" title="${tip||"Sort"}">${t}${duF.sort===k?(duF.dir>0?" ▲":" ▼"):""}</th>`;
+ const say=r=>r.pick==="ducats"?`<span class="ok">ducats</span>${r.slug?"":' <span class="mut">can\'t be traded</span>'}`:r.pick==="plat"?'<span style="color:var(--plat)">sell for plat</span>':r.pick==="unpriced"?`<span class="mut">${r.priced_at?"no sellers online":"no price yet"}</span>`:`<span class="mut">keep${r.kept?": "+r.kept:""}</span>`;
+ $("#du-body").innerHTML=`<div class="row"><div class="card">Ducats from suggested parts<b>${sum("ducats",r=>r.total).toLocaleString()}</b><span class="mut">${sum("ducats",r=>r.spare)} parts</span></div>
+  <div class="card">Platinum from parts to sell<b style="color:var(--plat)">${sum("plat",r=>r.sell*r.spare).toLocaleString()}p</b><span class="mut">${sum("plat",r=>r.spare)} parts at market low</span></div>
+  <div class="card">Ducats if every spare went<b>${rows.reduce((a,r)=>a+r.total,0).toLocaleString()}</b><span class="mut">${unp?unp+" not priced":"all priced"}</span></div>
+  <div class="card">Ducats you have<b>${duX.balance==null?"–":duX.balance.toLocaleString()}</b><span class="mut">at last inventory sync</span></div></div>
+ <table><tr>${th("name","Part")}${th("count","Own",1)}${th("spare","Spare",1)}${th("ducats","Ducats",1)}${th("sell","Plat",1,"Lowest sell price on warframe.market")}${th("ratio","Ducats/plat",1)}${th("per_day","Sold/day",1,"Market-wide trades per day, last 14 days")}${th("total","Spare ducats",1)}<th>Suggestion</th></tr>
+ ${shown.map(r=>`<tr><td>${esc(r.name)} ${r.crafted?'<span class="tag">crafted</span>':""}${r.from_market?'<span class="tag" title="Newer than the game data, so this ducat value comes from warframe.market">market ducat value</span>':""}${r.vaulted?'<span class="tag p">vaulted</span>':""}</td><td class="n">${r.count}</td><td class="n">${r.spare}</td><td class="n">${r.ducats}</td><td class="n">${money(r.sell)}</td><td class="n">${r.ratio==null?'<span class="mut">–</span>':r.ratio.toFixed(1)}</td><td class="n ${r.per_day===0?"warn":"mut"}">${r.per_day??""}</td><td class="n">${r.total||""}</td><td>${say(r)}</td></tr>`).join("")||'<tr><td colspan="9" class="mut">No parts match. Sync inventory, or clear the filters.</td></tr>'}</table>`}
 
 async function rOrders(){$("#main").textContent="loading…";try{const os=await get("/api/orders");
  const nh=os.filter(o=>o.visible===false&&o.type==="sell").length;
