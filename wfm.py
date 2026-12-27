@@ -90,7 +90,7 @@ def protected_slugs(rules):
     """Prime parts whose parent frame/weapon you have NOT built (from Kronos data)."""
     if not rules.get("protect", {}).get("unbuilt_prime_parts", True): return {}, {}
     import inventory
-    rows = inventory.prime_parts()
+    rows = inventory.prime_parts(items_cached())
     return {r["slug"] for r in rows if r["built"] is False}, {r["slug"]: r for r in rows}
 
 def cmd_reprice(a, rules):

@@ -57,71 +57,82 @@ def part_vaulted(items, recipes):
                     seen.setdefault(q, []).append(by_ref[base])
     return {p: all(v) for p, v in seen.items()}
 
-def prime_parts(items=None):
-    """List of dicts: slug, count, parent path, built? for every prime part you hold."""
-    inv, names, meta, recipes, parent_of = load()
-    own = owned_paths(inv); rows = []
-    vp = part_vaulted(items, recipes) if items else {}
+def held_counts(inv):
+    """{path: count} over the two inventory lists that hold parts: MiscItems (parts, crafted components) and Recipes (blueprints)."""
     have = {}
     for src in ("MiscItems", "Recipes"):
         for x in inv.get(src, []): have[x["ItemType"]] = have.get(x["ItemType"], 0) + x["ItemCount"]
+    return have
+
+def parent_path(path, recipes, parent_of):
+    """The frame/weapon a held part goes into. A component blueprint builds a component, so look one step further."""
+    result = recipes.get(path, {}).get("resultType")          # set when path is a blueprint
+    if not result: return parent_of.get(path)
+    return parent_of.get(result) if result.endswith("Component") else result
+
+def set_parent(items, slug):
+    """Parent by way of warframe.market's set, for primes newer than the game data."""
+    return next((i["gameRef"] for i in items if i["slug"].endswith("_set") and i.get("gameRef") and slug.startswith(i["slug"][:-3])), None)
+
+def component_blueprints(recipes):
+    """{crafted component path: the blueprint that builds it}. A set is sold with the blueprints, not the crafted components."""
+    out = {}
+    for k, r in recipes.items():
+        if r.get("resultType", "").endswith("Component"): out.setdefault(r["resultType"], k)
+    return out
+
+def prime_parts(items=None):
+    """List of dicts: slug, count, parent path, built? for every tradable prime part you hold.
+    Component blueprints are tradable; crafted components are not, so they are never returned."""
+    inv, names, meta, recipes, parent_of = load()
+    own = owned_paths(inv); rows = []
+    items = items or []
+    vp = part_vaulted(items, recipes) if items else {}
+    by_ref = {i["gameRef"]: i for i in items if i.get("gameRef")}
+    have = held_counts(inv)
     by_result = {}
     for k, r in recipes.items(): by_result.setdefault(r.get("resultType"), []).append((k, r))
+    bps = component_blueprints(recipes)
     def complete(parent):
         for k, r in by_result.get(parent, []):
             need = [i for i in r.get("ingredients", []) if "Prime" in i["ItemType"]]
-            if need and have.get(k, 0) >= 1 and all(have.get(i["ItemType"], 0) >= i["ItemCount"] for i in need):
+            if need and have.get(k, 0) >= 1 and all(have.get(bps.get(i["ItemType"], i["ItemType"]), 0) >= i["ItemCount"] for i in need):
                 return True
         return False
-    def nm(path):
-        key = meta.get(path, {}).get("name")
-        return names.get(key) if key else None
-    for src in ("MiscItems", "Recipes"):
-        for x in inv.get(src, []):
-            p, n = x["ItemType"], x["ItemCount"]
-            if "Prime" not in p or "/Projections/" in p: continue
-            if src == "MiscItems":
-                if not (p.endswith("Component") or "/WeaponParts/" in p): continue
-                name, parent = nm(p), parent_of.get(p)
-            else:   # a prime blueprint: sold as "<X> Prime Blueprint"; parent is what it builds
-                r = recipes.get(p, {}); parent = r.get("resultType")
-                if not parent or not p.endswith(("PrimeBlueprint", "Blueprint")): continue
-                if any(k in p for k in ("Chassis", "Helmet", "Systems", "Neuroptics", "Barrel",
-                                        "Receiver", "Stock", "Blade", "Handle", "Link", "Grip")):
-                    continue                # component blueprints aren't tradable as such
-                pn = nm(parent); name = f"{pn} Blueprint" if pn else None
-            if not name: continue
-            if "/WarframeRecipes/" in p and p.endswith("Component"):
-                name += " Blueprint"        # market lists frame parts as '<X> Chassis Blueprint'
-            rows.append(dict(slug=slugify(name), name=name, count=n, parent=parent,
-                             built=parent in own if parent else None,
-                             set_complete=complete(parent) if parent else False,
-                             vaulted=vp.get(p, False)))
+    nm = lambda p: (names.get((meta.get(p) or {}).get("name") or "") or "").replace("<ARCHWING> ", "")
+    for p, n in have.items():
+        if "Prime" not in p or "/Projections/" in p or n <= 0: continue
+        if p in by_result or "/WarframeRecipes/" in p and p.endswith("Component"): continue      # crafted: can't be traded
+        it = by_ref.get(p); result = recipes.get(p, {}).get("resultType")
+        if not (it or result or "/WeaponParts/" in p): continue
+        name = it["i18n"]["en"]["name"] if it else nm(result) + " Blueprint" if nm(result) else nm(p)
+        if not name: continue
+        slug = it["slug"] if it else slugify(name)
+        parent = parent_path(p, recipes, parent_of) or set_parent(items, slug)
+        rows.append(dict(slug=slug, name=name, count=n, parent=parent,
+                         built=parent in own if parent else None,
+                         set_complete=complete(parent) if parent else False,
+                         vaulted=vp.get(p, False)))
     return rows
 
 def ducat_parts(items):
     """Everything you hold that Baro's kiosk takes, valued by the game data's primeSellingPrice.
-    Unlike prime_parts() this includes component blueprints and crafted components (ducats only: they can't be traded, so no slug).
+    Unlike prime_parts() this includes crafted components (ducats only: they can't be traded, so no slug).
     A prime newer than the game data takes warframe.market's ducat value instead, marked from_market."""
     inv, names, meta, recipes, parent_of = load()
     own = owned_paths(inv); vp = part_vaulted(items, recipes)
     by_ref = {i["gameRef"]: i for i in items if i.get("gameRef")}
     built_from_bp = {r.get("resultType") for r in recipes.values()}
     nm = lambda p: (names.get((meta.get(p) or {}).get("name") or "") or "").replace("<ARCHWING> ", "")
-    have = {}
-    for src in ("MiscItems", "Recipes"):
-        for x in inv.get(src, []): have[x["ItemType"]] = have.get(x["ItemType"], 0) + x["ItemCount"]
-    sets = {i["slug"][:-4]: i["gameRef"] for i in items if i["slug"].endswith("_set") and i.get("gameRef")}
     rows = []
-    for p, n in have.items():
+    for p, n in held_counts(inv).items():
         it = by_ref.get(p); ducats = meta.get(p, {}).get("primeSellingPrice")
         from_market = not ducats and bool(it and it.get("ducats"))
         if from_market: ducats = it["ducats"]
         if not ducats or n <= 0: continue
         result = recipes.get(p, {}).get("resultType")          # set when p is a blueprint
-        if result: parent = parent_of.get(result) if result.endswith("Component") else result
-        else: parent = parent_of.get(p)
-        if from_market and it: parent = next((g for s, g in sets.items() if it["slug"].startswith(s + "_")), parent)
+        parent = parent_path(p, recipes, parent_of)
+        if from_market and it: parent = set_parent(items, it["slug"]) or parent
         name = it["i18n"]["en"]["name"] if it else nm(p) or (nm(result) + " Blueprint" if nm(result) else p.rsplit("/", 1)[-1])
         rows.append(dict(name=name, slug=it["slug"] if it else None, count=n, ducats=ducats, crafted=p in built_from_bp, from_market=from_market,
                          built=parent in own if parent else None, vaulted=vp.get(p, False)))

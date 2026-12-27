@@ -685,29 +685,31 @@ def progress_view():
     return rows
 
 def sets_view():
-    """Set manager: primes you hold completely (or all but one part), set price versus selling the parts one by one."""
+    """Set manager: primes you hold completely (or all but one part) in tradable form, set price versus selling the parts one by one."""
     out = []
     for s in progress_view():
-        short = s["total"] - s["have"]
+        short = s["total"] - s["tradable"]                          # crafted components can't be traded
         if short > 1 or not s["set_slug"]: continue
         parts = [p for p in s["parts"] if p["slug"]]
         pp = [p["price"] * p["need"] for p in parts if p["price"] is not None]
         parts_sum = sum(pp) if len(pp) == len(parts) and parts else None
+        miss = [p for p in s["parts"] if p["tradable"] < p["need"]]
+        cost = sum(p["price"] * (p["need"] - p["tradable"]) for p in miss if p["price"] is not None)
         row = {"name": s["name"], "set_slug": s["set_slug"], "set_price": s["set_price"], "parts_sum": parts_sum, "complete": short == 0,
-               "missing": [p["name"] for p in s["parts"] if p["have"] < p["need"]], "missing_cost": s["missing_cost"], "advice": ""}
+               "missing": [p["name"] + (" (yours is crafted)" if p["have"] > p["tradable"] else "") for p in miss], "missing_cost": cost, "advice": ""}
         if row["complete"] and s["set_price"] is not None and parts_sum is not None:
             row["advice"] = "sell as a set" if s["set_price"] >= parts_sum else "sell the parts separately"
             row["gain"] = abs(s["set_price"] - parts_sum)
-        elif not row["complete"] and s["set_price"] is not None and s["missing_cost"] is not None and not s["unpriced"]:
-            row["advice"] = "buy the missing part, then sell the set" if s["set_price"] - s["missing_cost"] > (parts_sum or 0) else ""
-            row["gain"] = s["set_price"] - s["missing_cost"]
+        elif not row["complete"] and s["set_price"] is not None and all(p["price"] is not None for p in miss):
+            row["advice"] = "buy the missing part, then sell the set" if s["set_price"] - cost > (parts_sum or 0) else ""
+            row["gain"] = s["set_price"] - cost
         out.append(row)
     return sorted(out, key=lambda r: (not r["complete"], -(r.get("gain") or 0)))
 
 def sets_prices():
     ks = []
     for s in progress_view():
-        if s["total"] - s["have"] > 1 or not s["set_slug"]: continue
+        if s["total"] - s["tradable"] > 1 or not s["set_slug"]: continue
         ks += [key(p["slug"], None, None) for p in s["parts"] if p["slug"]] + [key(s["set_slug"], None, None)]
     queue_prices(list(dict.fromkeys(ks))); return PROG["total"]
 

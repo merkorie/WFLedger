@@ -140,14 +140,15 @@ def drop_slugs(items):
 
 # ---------- prime progress ----------
 def prime_progress(items):
-    """Every unbuilt prime you hold at least one part of: which parts you have, which are missing."""
+    """Every unbuilt prime you hold at least one part of: which parts you have, which are missing.
+    "have" counts what you can build with, crafted components included. "tradable" counts only what can be sold:
+    for a frame part that is the component blueprint, never the crafted component."""
     inv, names, meta, recipes, parent_of = inventory.load()
     own = inventory.owned_paths(inv)
     slugs = {i["slug"] for i in items}
-    have = {}
-    for src in ("MiscItems", "Recipes"):
-        for x in inv.get(src, []): have[x["ItemType"]] = have.get(x["ItemType"], 0) + x["ItemCount"]
-    nm = lambda p: names.get((meta.get(p) or {}).get("name") or "")
+    by_ref = {i["gameRef"]: i for i in items if i.get("gameRef") and not i["slug"].endswith("_set")}
+    have = inventory.held_counts(inv); bps = inventory.component_blueprints(recipes)
+    nm = lambda p: (names.get((meta.get(p) or {}).get("name") or "") or "").replace("<ARCHWING> ", "")
     out = []; seen = set()
     for bp, r in recipes.items():
         parent = r.get("resultType")
@@ -155,22 +156,24 @@ def prime_progress(items):
         if not ings or "Prime" not in bp or not parent or parent in own or parent in seen: continue
         pname = nm(parent)
         if not pname: continue
-        parts = [(bp, f"{pname} Blueprint", 1)]
+        parts = [(bp, bp, f"{pname} Blueprint", 1)]            # (held as, sold as, name, need)
         for i in ings:
-            n = nm(i["ItemType"])
+            path = i["ItemType"]; sold = bps.get(path, path); n = nm(path)
             if not n: break
-            if "/WarframeRecipes/" in i["ItemType"] and i["ItemType"].endswith("Component"): n += " Blueprint"
-            parts.append((i["ItemType"], n, i["ItemCount"]))
+            if sold != path: n += " Blueprint"
+            parts.append((path, sold, n, i["ItemCount"]))
         else:
             rows = []
-            for path, name, need in parts:
-                sl = inventory.slugify(name)
-                rows.append({"name": name, "slug": sl if sl in slugs else None, "need": need, "have": min(have.get(path, 0), need),
-                             "spare": max(have.get(path, 0) - need, 0)})
+            for path, sold, name, need in parts:
+                it = by_ref.get(sold); sl = inventory.slugify(name)
+                t = have.get(sold, 0); crafted = have.get(path, 0) if path != sold else 0
+                rows.append({"name": it["i18n"]["en"]["name"] if it else name, "slug": it["slug"] if it else sl if sl in slugs else None,
+                             "need": need, "have": min(t + crafted, need), "tradable": min(t, need),
+                             "spare": max(t - max(need - crafted, 0), 0)})       # copies you could sell and still build it
             if sum(x["have"] for x in rows) == 0: continue
             seen.add(parent)
             ssl = inventory.slugify(pname + " Set")
             out.append({"name": pname, "set_slug": ssl if ssl in slugs else None, "parts": rows,
-                        "have": sum(x["have"] for x in rows), "total": sum(x["need"] for x in rows)})
+                        "have": sum(x["have"] for x in rows), "tradable": sum(x["tradable"] for x in rows), "total": sum(x["need"] for x in rows)})
     out.sort(key=lambda s: (s["total"] - s["have"], -s["have"], s["name"]))
     return out
